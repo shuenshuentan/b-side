@@ -2,7 +2,7 @@
 const T = (list) => list.map(([re, n]) => [new RegExp(re, 'giu'), n]);
 const LOVE = T([
   ['\\b(love|loves|lovin|loving|lover|lovers)\\b', 1], ['\\b(in love|love you|i love|my love|loving you|fall(ing)? for you)\\b', 1.2], ['\\b(kiss|kisses|kissing|adore|darling|sweetheart|soulmate|valentine)\\b', 1], ['\\b(marry|married|bride|wedding|vows?)\\b', 1.5],
-  ['\\b(baby|honey|heart|forever|beautiful|the one|always)\\b', 0.4], ['\\b(your eyes|your smile|your arms|your lips|your touch|your heart|hold you|hold me|be mine|you re mine|i m yours|all yours|next to you|beside you|with you|need you|want you|stay with me)\\b', 0.8],
+  ['\\b(baby|honey|heart|forever|the one|always)\\b', 0.4], ['\\b(beautiful|gorgeous|all of (me|you)|(crazy|mad|wild) (about|for) you|the way you|(her|his|your) (eyes|hair|lips|laugh|smile|face|skin|arms|touch|kiss|heart|love)|perfect|amazing|you re the (one|best)|my (girl|man|wife|baby|everything|world))\\b', 0.8], ['\\b(hold you|hold me|be mine|you re mine|i m yours|all yours|next to you|beside you|with you|need you|want you|stay with me)\\b', 0.8],
   ['\\b(amor|amores|amo|amar|amarte|te quiero|te amo|enamorad[oa]|beso|besos|besarte|contigo|corazon|mi vida|abrazo|abrazarte|casarme)\\b', 1], ['\\b(je t aime|mon amour|amour|baiser|ti amo|amore|bacio|te adoro|meu amor|beijo|ich liebe|liebe)\\b', 1],
   ['愛|爱|戀|恋|喜歡|喜欢|鍾意|钟意|吻|擁抱|拥抱|嫁|娶|情人|溫柔|温柔|好き|キス|사랑|좋아해|키스', 1], ['永遠|永远|陪你|陪我|牽手|牵手|你的眼|抱', 0.7]]);
 const LOSS = T([
@@ -18,5 +18,5 @@ export function about(text, title = '') {
 }
 // A love song, or with `sad` also one about losing it.
 export const isLove = (a, sad = false) => !!a && (sad ? a.love + a.loss * 0.6 >= 2.6 && a.love >= 1 : a.love >= 2.3 && a.love > a.loss * 1.25);
-const NAME = /love|amor|romance|romantic|romantik|wedding|valentine|crush|sweetheart|date night|in my feels|soulmate|anniversary|boda|enamorad|愛|爱|戀|恋|情歌|情人|婚|사랑|❤|💕|💖|💗|💘|💞|💓|🥰|😍|💍|💌|♥/iu;
+const NAME = /\b(love|lover|lovers|loving)\b|amor|romance|romantic|romantik|wedding|valentine|crush|sweetheart|date night|in my feels|soulmate|anniversary|boda|enamorad|愛|爱|戀|恋|情歌|情人|婚|사랑|❤|💕|💖|💗|💘|💞|💓|🥰|😍|💍|💌|♥/iu;
 export const named = (name) => NAME.test(name) && !/love (of|for) (music|dance|running)|lovely|beloved/i.test(name);

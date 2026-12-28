@@ -1,8 +1,9 @@
-// Talks to Spotify (your playlists), Deezer (which artists are alike) and ReccoBeats (how songs feel).
-import { plain, bare, feel } from './logic.js';
+// Talks to Spotify (your playlists), Deezer (which artists are alike) and ReccoBeats (how songs feel) and LRCLIB (their words).
+import { plain, bare, feel, keyOf } from './logic.js';
+import { about } from './words.js';
 import { CLIENT_ID } from './config.js';
 const KEY = 'b-side-v1';
-const fresh = () => ({ cid: '', key: '', tok: null, skip: {}, taste: {}, only: {}, to: null });
+const fresh = () => ({ cid: '', key: '', tok: null, skip: {}, taste: {}, only: {}, love: {}, say: {}, to: null });
 const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return d; } };
 export const st = load(KEY, fresh());
 export const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch {} };
@@ -54,10 +55,11 @@ async function sp(path, opt = {}, tries = 0) {
   if (!r.ok) throw new Oops(`Spotify had a problem (${r.status}). Try again.`, 'bad');
   const t = await r.text(); try { return JSON.parse(t); } catch { return {}; }
 }
-async function pages(path, size, most) {
-  const out = [], join = path.includes('?') ? '&' : '?';
-  for (let at = 0; at < most; at += size) { const j = await sp(`${path}${join}limit=${size}&offset=${at}`); out.push(...(j.items || [])); if (!j.next) break; }
-  return out;
+async function pages(path, size, most) { // the first page says how many there are, and the rest come together
+  const page = (at) => sp(`${path}${path.includes('?') ? '&' : '?'}limit=${size}&offset=${at}`), a = await page(0), ats = [];
+  for (let at = size; at < Math.min(a.total ?? (a.next ? most : 0), most); at += size) ats.push(at);
+  const rest = []; await each(ats.map((at, i) => [at, i]), async ([at, i]) => { rest[i] = (await page(at)).items || []; }, 4, true);
+  return [...(a.items || []), ...rest.flat()];
 }
 export const me = () => sp('/me');
 export const playlists = () => pages('/me/playlists', 50, 500);
@@ -79,16 +81,23 @@ const frame = () => pen ||= new Promise((ok) => {
   addEventListener('message', (e) => { if (e.source !== f.contentWindow) return; if (e.data.up) return ok(f); asks.get(e.data.n)?.(e.data.d); asks.delete(e.data.n); });
   f.srcdoc = PEN; document.body.append(f);
 });
-let slot = 0; // Deezer allows 50 questions in 5 seconds
+const sent = []; // Deezer allows 50 questions in 5 seconds, and they may come all at once
+async function turn() { for (;;) { const now = Date.now(); while (sent.length && sent[0] < now - 5200) sent.shift(); if (sent.length < 45) { sent.push(now); return; } await wait(sent[0] + 5250 - now); } }
 export async function dz(path, args = {}, tries = 0) {
-  const f = await frame(), t = Math.max(Date.now(), slot); slot = t + 115; await wait(t - Date.now());
+  const f = await frame(); await turn();
   const n = ++count, url = `https://api.deezer.com${path}?${new URLSearchParams({ ...args })}`;
   const j = await new Promise((ok) => { asks.set(n, ok); setTimeout(() => { asks.delete(n); ok(null); }, 12000); f.contentWindow.postMessage({ n, url }, '*'); });
   if (j && !j.error) return j;
   if (!j || j.error.code === 4 || j.error.code === 700) { if (tries < 2) { await wait(j ? 2500 : 600); return dz(path, args, tries + 1); } throw new Oops(navigator.onLine ? 'Deezer, which finds the matches, is not answering. Try again in a minute.' : 'No connection. Check the internet and try again.', 'dz'); }
   return {}; // it doesn't know this one
 }
-const once = new Map(), keep = (k, fn) => { if (!once.has(k)) once.set(k, fn().catch((e) => { once.delete(k); throw e; })); return once.get(k); };
+// Who is who and who is like whom hardly changes, so the last 900 answers stay on the phone and the next time starts sooner.
+const NEAR = 'b-side-near', kept = load(NEAR, {}), once = new Map(); let later;
+const keep = (k, fn) => {
+  if (k in kept) return Promise.resolve(kept[k]);
+  if (!once.has(k)) once.set(k, fn().then((v) => { if (v !== undefined) { kept[k] = v; clearTimeout(later); later = setTimeout(() => { const l = Object.keys(kept); for (const x of l.slice(0, Math.max(0, l.length - 900))) delete kept[x]; try { localStorage.setItem(NEAR, JSON.stringify(kept)); } catch {} }, 1500); } return v; }).catch((e) => { once.delete(k); throw e; }));
+  return once.get(k);
+};
 // Looks the artist up by one of their songs first, because plenty of artists share a name.
 export const artistId = (s) => keep('a' + plain(s.artist), async () => {
   const a = plain(s.artist), q = (x) => x.replace(/"/g, '');
@@ -114,9 +123,26 @@ export async function moods(songs) { // the same recording often has several Spo
   return songs.map((s) => felt.get(s.id) || felt.get(s.isrc) || null);
 }
 
+/* ---- LRCLIB: a song's words, only to work out what it's about. No key. It allows a dozen quickly, then wants a pause. ---- */
+const read = new Map(); let hush = 0;
+export function words(s) {
+  const k = keyOf(s); if (read.has(k)) return read.get(k);
+  const go = (async () => {
+    for (let i = 0; i < 4; i++) {
+      while (Date.now() < hush) await wait(hush - Date.now() + Math.random() * 150);
+      const r = await fetch('https://lrclib.net/api/search?' + new URLSearchParams({ track_name: bare(s.title), artist_name: s.artist })).catch(() => null);
+      if (r?.ok) { const a = plain(s.artist), hit = (await r.json().catch(() => [])).find((x) => x.plainLyrics && (plain(x.artistName).includes(a) || a.includes(plain(x.artistName)))); return hit ? about(hit.plainLyrics, s.title) : null; }
+      if (r && r.status !== 429 && r.status < 500) return null;
+      hush = Math.max(hush, Date.now() + Math.min(10, +r?.headers.get('Retry-After') || 2) * 1000);
+    }
+    read.delete(k); return null;
+  })();
+  read.set(k, go); return go;
+}
+
 // Several at a time. One missing answer doesn't matter; all of them failing does.
-export async function each(items, fn, n = 8) {
+export async function each(items, fn, n = 8, all = false) {
   const todo = [...items]; let ok = 0, bad = null;
   await Promise.all(Array.from({ length: n }, async () => { while (todo.length) { try { await fn(todo.shift()); ok++; } catch (e) { bad = e; if (e.kind === 'in' || e.kind === 'net') { todo.length = 0; } } } }));
-  if (bad && (!ok || bad.kind === 'in')) throw bad;
+  if (bad && (all || !ok || bad.kind === 'in')) throw bad;
 }

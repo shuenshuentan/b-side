@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as L from '../logic.js';
+import { about, isLove, named } from '../words.js';
 const S = (title, artist) => ({ title, artist, artists: [artist] });
 assert.equal(L.bare('Blue Door (feat. Ana) - Remastered 2011'), 'blue door');
 assert.equal(L.bare('Live Forever'), 'live forever'); assert.equal(L.bare('夜空'), '夜空'); assert.equal(L.plain('Beyoncé'), 'beyonce');
@@ -27,5 +28,9 @@ assert.ok(L.judge(F(0.2, 0.3), quiet, [{ s: 0, v: F(0.2, 0.3) }]).fit < L.judge(
 assert.ok(L.gap(F(0.2, 0.3, 80), F(0.2, 0.3, 160)) < 0.01, 'double time is the same beat'); assert.equal(L.moodOf([]), null);
 assert.ok(L.odd('Song - Live at Home') && L.odd('Song (Sped Up)') && !L.odd('Live Forever') && !L.odd('Alive'));
 assert.equal(L.toSong({ type: 'episode', name: 'x', artists: [{ name: 'y' }] }), null); assert.equal(L.toSong(null), null);
+// what a song is about (these words are made up for the test)
+const say = (x) => about((x + '\n').repeat(6)), glad = say('I love you and I want to hold you, my darling, stay with me tonight'), sad = say('You left me crying, goodbye, I miss you, I used to love you'), road = say('Driving down the road with the radio on and the city lights going by');
+assert.ok(isLove(glad) && !isLove(sad) && isLove(sad, true) && !isLove(road) && !isLove(road, true)); assert.ok(isLove(say('我愛你永遠陪你牽手看著你的眼睛溫柔地吻你')) && !isLove(say('分手以後我的眼淚和寂寞你離開再見愛'))); assert.ok(isLove(say('te quiero mi amor contigo siempre, un beso y mi corazón')));
+assert.equal(about('oh yeah'), null); assert.ok(named('Love songs') && named('情歌') && named('❤️') && !named('Gym') && !named('Glover'));
 const v = (f, re) => readFileSync(new URL('../' + f, import.meta.url), 'utf8').match(re)[1]; assert.equal(v('sw.js', /bside-v(\d+)/), v('app.js', /VERSION = (\d+)/), 'same version in both files');
 console.log('ok');

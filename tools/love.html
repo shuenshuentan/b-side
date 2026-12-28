@@ -1,13 +1,12 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>B-Side love songs</title><style>body{font:18px/1.4 system-ui;max-width:760px;margin:24px auto;padding:0 20px}textarea,button{font:inherit;width:100%;padding:12px;box-sizing:border-box}</style>
 <h1>Is it a love song?</h1><p>One song per line: artist - song</p><textarea rows="5"></textarea><button>Check</button><pre></pre>
 <script type="module">
-import { about, isLove } from '../words.js?1';
+import { isLove } from '../words.js'; import * as N from '../net.js';
 const o = (s) => { document.querySelector('pre').textContent += s + '\n'; };
 document.querySelector('button').onclick = async () => {
   document.querySelector('pre').textContent = ''; const all = document.querySelector('textarea').value.split('\n').map((l) => l.split(' - ')).filter((x) => x[1]), t0 = Date.now();
   await Promise.all(Array.from({ length: 6 }, async () => { while (all.length) { const [a, t] = all.shift(), s = Date.now(); try {
-    const r = await fetch('https://lrclib.net/api/search?' + new URLSearchParams({ track_name: t, artist_name: a })), j = await r.json(), hit = (Array.isArray(j) ? j : []).find((x) => x.plainLyrics);
-    const v = hit && about(hit.plainLyrics, t); o(`${!v ? 'UNKNOWN' : isLove(v) ? 'LOVE   ' : isLove(v, true) ? 'SAD    ' : 'no     '} ${v ? v.love.toFixed(1) + ' / ' + v.loss.toFixed(1) : '-'}  ${t}, ${a}  ${Date.now() - s}ms ${r.status}`);
+    const v = await N.words({ artist: a.trim(), title: t.trim() }); o(`${!v ? 'UNKNOWN' : isLove(v) ? 'LOVE   ' : isLove(v, true) ? 'SAD    ' : 'no     '} ${v ? v.love.toFixed(1) + ' / ' + v.loss.toFixed(1) : '-'}  ${t}, ${a}  ${Date.now() - s}ms`);
   } catch (e) { o('FAILED ' + t + ' ' + e.message); } } }));
   o('Finished ' + (Date.now() - t0) + 'ms');
 };

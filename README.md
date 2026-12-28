@@ -15,6 +15,10 @@ Spotify closed its own recommendations to new apps, and Last.fm now charges for 
 1. **Who:** it takes about 14 artists from the playlist and asks Deezer who is similar to each. The 16 that yours have most in common go through, with about 20 songs each.
 2. **Mood:** ReccoBeats has numbers for how songs sound: energy, how bright or dark, acoustic or not, tempo and so on. Each new song is compared with the few songs in the playlist it's closest to, so a playlist can hold more than one mood. If it isn't close to any, it's dropped. A playlist where everything sounds alike is judged more strictly.
 
+If a playlist is about love, by its name or by the words of its songs, only love songs come up. The words come from LRCLIB; the phone counts what they talk about and throws them away. Breakup songs are left out unless the playlist is full of them. **Love songs only / Any subject**, under the playlist's name, switches it by hand. `tools/love.html` tries it out.
+
+The next few songs of each playlist are kept on the phone, and the first ones for your top playlists are found while you look at the list, so there's little to wait for.
+
 Skipping a song moves the next ones away from how it sounds, and adding one moves them towards it.
 
 `tools/match.html` shows what the matching makes of any few songs you type in, without signing in.
@@ -29,6 +33,6 @@ To let someone else use it, add their Spotify email under **User Management** in
 
 ## Privacy
 
-Your Spotify sign-in, Client ID and skipped songs stay on the phone. Names of songs and artists go to Deezer, and Spotify's song codes to ReccoBeats, to find matches, without your name. The app never uses a Spotify Client Secret; don't put one in this repo.
+Your Spotify sign-in, Client ID and skipped songs stay on the phone. Names of songs and artists go to Deezer, and Spotify's song codes to ReccoBeats and song names to LRCLIB, to find matches, without your name. The app never uses a Spotify Client Secret; don't put one in this repo.
 
 Plain HTML, CSS and JavaScript, no build step. `logic.js` does the matching, `net.js` talks to Spotify, Deezer and ReccoBeats, `app.js` is the screens.

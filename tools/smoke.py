@@ -10,7 +10,7 @@ W = ['Paper Lanterns', 'Night Ferry', 'Salt', 'The Long Way Round to Your House'
 A = ['Mira Vale', 'The Harbour Lights', 'Juno Park', 'Oslo Kids', 'Fennel', 'Dora & the Quiet Hours', 'Nightjar', 'Pale Coast']
 track = lambda t, a: dict(type='track', id='id' + str(abs(hash((t, a))))[:12], uri='spotify:track:' + U.quote(t + a), name=t, artists=[dict(name=a)])
 LOUD_ALL = lambda: [LOUD.add(track('Salt', a)['id']) for a in A]
-lists = [('Sunday cooking', 42), ('Gym', 18), ('Late drive home', 67), ('Rainy commute', 31), ('Songs for the kitchen floor at 2am', 1), ('Unapologetically', 24), ('Focus', 88)]
+lists = [('Sunday cooking', 42), ('Gym', 18), ('Late drive home', 67), ('Rainy commute', 31), ('Songs for the kitchen floor at 2am', 1), ('Unapologetically', 24), ('Focus', 88), ('Love, always', 20)]
 log, mode = [], {}
 def spotify(r):
     q = r.request; u = U.urlparse(q.url); a = dict(U.parse_qsl(u.query)); p = u.path.replace('/v1', ''); log.append((q.method, p, a, q.post_data))
@@ -39,6 +39,9 @@ def mood(r):
     if mode.get('nomood'): return r.fulfill(status=500, headers={'Access-Control-Allow-Origin': '*'}, body='')
     f = lambda i: dict(href='https://open.spotify.com/track/' + i, energy=.95 if i in LOUD else .3 + (int(i[2:]) % 7) / 100, valence=.4, acousticness=.5, danceability=.5, loudness=-9, instrumentalness=0, speechiness=.04, tempo=100)
     r.fulfill(status=200, headers={'Access-Control-Allow-Origin': '*'}, content_type='application/json', body=json.dumps(dict(content=[f(i) for i in ids])))
+def lyrics(r): # only songs starting with a letter up to N are love songs here
+    a = dict(U.parse_qsl(U.urlparse(r.request.url).query)); log.append(('WORDS', a['track_name'])); love = a['track_name'][0] <= 'n' and not a['track_name'].startswith('home')
+    r.fulfill(status=200, headers={'Access-Control-Allow-Origin': '*'}, content_type='application/json', body=json.dumps([dict(artistName=a['artist_name'], plainLyrics=('I love you, my darling, kiss me and hold me tonight ' if love else 'Driving down the road with the radio on and the city lights ') * 5)]))
 def token(r):
     log.append(('TOKEN', r.request.post_data)); r.fulfill(status=200, headers={'Access-Control-Allow-Origin': '*'}, content_type='application/json', body=json.dumps(dict(access_token='good', refresh_token='r2', expires_in=3600)))
 LOUD_ALL(); errs = []
@@ -46,7 +49,7 @@ with sync_playwright() as p:
     b = p.chromium.launch()
     def page(w=393, h=759, signed=True):
         c = b.new_context(viewport=dict(width=w, height=h), device_scale_factor=2, has_touch=True, service_workers='block'); g = c.new_page(); g.on('pageerror', lambda e: None if 'sandboxed' in str(e) else errs.append(str(e))); g.set_default_timeout(8000)
-        c.route('https://api.spotify.com/**', spotify); c.route('https://api.deezer.com/**', deezer); c.route('https://api.reccobeats.com/**', mood); c.route('https://accounts.spotify.com/api/token', token)
+        c.route('https://api.spotify.com/**', spotify); c.route('https://api.deezer.com/**', deezer); c.route('https://api.reccobeats.com/**', mood); c.route('https://lrclib.net/**', lyrics); c.route('https://accounts.spotify.com/api/token', token)
         def auth(r): a = dict(U.parse_qsl(U.urlparse(r.request.url).query)); log.append(('AUTH', a)); r.fulfill(status=302, headers={'Location': a['redirect_uri'] + '?code=abc&state=' + a['state']})
         c.route('https://accounts.spotify.com/authorize**', auth)
         c.route('https://open.spotify.com/**', lambda r: r.fulfill(content_type='text/html', body='<body style="margin:0;background:#444;color:#fff;font:16px sans-serif;padding:28px 16px">Spotify player goes here</body>'))
@@ -59,7 +62,7 @@ with sync_playwright() as p:
     g = page(signed=False); g.wait_for_selector('form'); shot(g, 'setup'); g.fill('input', 'nope'); g.click('.go'); assert '32' in g.inner_text('.err')
     g.fill('input', 'a' * 32); g.click('.go'); g.wait_for_selector('text=All set'); g.click('[data-do=in]'); g.wait_for_selector('.shelf')
     a = [x for x in log if x[0] == 'AUTH'][0][1]; assert a['redirect_uri'] == BASE and a['code_challenge_method'] == 'S256' and 'code_verifier=' in [x for x in log if x[0] == 'TOKEN'][0][1]; assert '?' not in g.url
-    assert g.locator('.shelf button').count() == 8 and not g.locator('text=Not mine').count(); shot(g, 'home')
+    assert g.locator('.shelf button').count() == 9 and not g.locator('text=Not mine').count(); shot(g, 'home')
     # (errors about being sandboxed come from the test's own scripts meeting Deezer's locked frame)
     # a playlist: add, undo, skip
     g.click('text=Sunday cooking'); ready(g); assert 'Feels like Home' in g.inner_text('.why'); shot(g, 'song'); one = title(g); log.clear(); g.click('[data-do=add]'); g.wait_for_selector('text=Added to Sunday cooking'); ready(g); assert title(g) != one
@@ -73,6 +76,12 @@ with sync_playwright() as p:
         g.wait_for_timeout(750)
     assert g.locator('.again').count(); shot(g, 'end')
     g.click('.opt'); g.wait_for_timeout(900); assert 'New artists only' in g.inner_text('.opt'); g.click('[aria-label=Back]'); g.wait_for_selector('.shelf')
+    # opening it again shows the song that was next at once, before anything is looked up
+    g.click('text=Rainy commute'); ready(g); was = title(g); g.wait_for_timeout(1500); g.click('[aria-label=Back]'); g.wait_for_selector('.shelf'); g.reload(); g.wait_for_selector('.shelf'); g.click('text=Rainy commute'); assert g.locator('.title').count() and title(g) == was; g.click('[aria-label=Back]'); g.wait_for_selector('.shelf')
+    # a playlist about love only gets love songs, and that can be turned off
+    g.click('text=Love, always'); assert 'Love songs only' in g.inner_text('.opts')
+    for _ in range(8): ready(g); assert title(g)[0].lower() <= 'n', title(g); g.click('[data-do=skip]')
+    shot(g, 'love'); g.click('[data-do=love]'); assert 'Any subject' in g.inner_text('.opts'); ready(g); g.click('[aria-label=Back]'); g.wait_for_selector('.shelf')
     # discover: no artist you already play, saves to Liked Songs
     g.click('[data-open=new]'); ready(g); shot(g, 'new'); assert not any(x in g.inner_text('.artist') for x in A[:4]); log.clear(); g.click('[data-do=add]'); g.wait_for_selector('text=Saved to Liked'); assert [x for x in log if x[0] == 'PUT'][0][1] == '/me/library'
     g.click('.opt'); g.click('#sheet >> text=Focus'); assert 'Focus' in g.inner_text('.opt'); g.go_back(); g.wait_for_selector('.shelf'); g.click('[aria-label=Settings]'); g.wait_for_timeout(300); shot(g, 'settings'); g.click('#sheet >> text=Close')
