@@ -1,14 +1,12 @@
-// Talks to Spotify (your playlists) and Last.fm (which songs people play together).
-import { plain, cleanTags } from './logic.js';
-import { CLIENT_ID, LASTFM_KEY } from './config.js';
-const KEY = 'b-side-v1', TAGS = 'b-side-tags';
+// Talks to Spotify (your playlists) and Deezer (which artists are alike).
+import { plain, bare } from './logic.js';
+import { CLIENT_ID } from './config.js';
+const KEY = 'b-side-v1';
 const fresh = () => ({ cid: '', key: '', tok: null, skip: {}, taste: {}, only: {}, to: null });
 const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return d; } };
 export const st = load(KEY, fresh());
-export const tags = load(TAGS, {});
 export const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch {} };
-const saveTags = () => { try { const k = Object.keys(tags); for (const x of k.slice(0, Math.max(0, k.length - 1500))) delete tags[x]; localStorage.setItem(TAGS, JSON.stringify(tags)); } catch {} };
-export const cid = () => CLIENT_ID || st.cid, lastKey = () => LASTFM_KEY || st.key;
+export const cid = () => CLIENT_ID || st.cid;
 export const home = () => location.origin + location.pathname.replace(/index\.html$/, '');
 export class Oops extends Error { constructor(msg, kind) { super(msg); this.kind = kind; } }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -76,28 +74,39 @@ export const find = async (song) => {
 export const add = (to, uri) => to === 'liked' ? sp('/me/library?uris=' + encodeURIComponent(uri), { method: 'PUT' }) : sp(`/playlists/${to}/items`, { method: 'POST', body: JSON.stringify({ uris: [uri] }) });
 export const remove = (to, uri) => to === 'liked' ? sp('/me/library?uris=' + encodeURIComponent(uri), { method: 'DELETE' }) : sp(`/playlists/${to}/items`, { method: 'DELETE', body: JSON.stringify({ items: [{ uri }] }) });
 
-/* ---- Last.fm ---- */
-async function fm(method, args, tries = 0) {
-  const r = await get('https://ws.audioscrobbler.com/2.0/?' + new URLSearchParams({ method, ...args, autocorrect: 1, api_key: lastKey(), format: 'json' }));
-  const j = await r.json().catch(() => ({ error: 8 }));
-  if (!j.error) return j;
-  if (j.error === 10 || j.error === 26) throw new Oops('Last.fm doesn’t accept that key. Check it in Settings.', 'key');
-  if ([8, 11, 16, 29].includes(j.error)) { if (tries < 2) { await wait(900 * (tries + 1)); return fm(method, args, tries + 1); } throw new Oops('Last.fm is not answering right now. Try again in a minute.', 'fm'); }
-  return {}; // it doesn't know this song or artist
+/* ---- Deezer. It needs no key, but browsers may only read it as a script (JSONP). That script runs in a locked frame of its own, so it can
+   never touch this page or the Spotify sign-in kept here. ---- */
+const PEN = `<script>onmessage=(e)=>{const{n,url}=e.data,s=document.createElement('script'),done=(d)=>{s.remove();delete window['c'+n];parent.postMessage({n,d},'*')};window['c'+n]=done;s.onerror=()=>done(null);s.src=url+'&output=jsonp&callback=c'+n;document.head.append(s)};parent.postMessage({up:1},'*')<\/script>`;
+let pen = null, count = 0; const asks = new Map();
+const frame = () => pen ||= new Promise((ok) => {
+  const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.hidden = true; f.title = 'Deezer';
+  addEventListener('message', (e) => { if (e.source !== f.contentWindow) return; if (e.data.up) return ok(f); asks.get(e.data.n)?.(e.data.d); asks.delete(e.data.n); });
+  f.srcdoc = PEN; document.body.append(f);
+});
+let slot = 0; // Deezer allows 50 questions in 5 seconds
+async function dz(path, args = {}, tries = 0) {
+  const f = await frame(), t = Math.max(Date.now(), slot); slot = t + 115; await wait(t - Date.now());
+  const n = ++count, url = `https://api.deezer.com${path}?${new URLSearchParams({ ...args })}`;
+  const j = await new Promise((ok) => { asks.set(n, ok); setTimeout(() => { asks.delete(n); ok(null); }, 12000); f.contentWindow.postMessage({ n, url }, '*'); });
+  if (j && !j.error) return j;
+  if (!j || j.error.code === 4 || j.error.code === 700) { if (tries < 2) { await wait(j ? 2500 : 600); return dz(path, args, tries + 1); } throw new Oops(navigator.onLine ? 'Deezer, which finds the matches, is not answering. Try again in a minute.' : 'No connection. Check the internet and try again.', 'dz'); }
+  return {}; // it doesn't know this one
 }
-const list = (x) => Array.isArray(x) ? x : x ? [x] : [];
-export const similar = async (s) => list((await fm('track.getSimilar', { track: s.title, artist: s.artist, limit: 60 })).similartracks?.track).map((t) => ({ title: t.name, artist: t.artist?.name, match: Math.min(1, +t.match || 0) }));
-export const similarArtists = async (a) => list((await fm('artist.getSimilar', { artist: a, limit: 12 })).similarartists?.artist).map((x) => ({ name: x.name, match: Math.min(1, +x.match || 0) }));
-export const artistSongs = async (a) => list((await fm('artist.getTopTracks', { artist: a, limit: 4 })).toptracks?.track).map((t) => ({ title: t.name, artist: t.artist?.name || a }));
-export const checkKey = (k) => { const was = st.key; st.key = k; return fm('tag.getInfo', { tag: 'pop' }).catch((e) => { st.key = was; throw e; }); };
-export async function learnTags(artists) {
-  const need = [...new Map(artists.map((a) => [plain(a), a])).values()].filter((a) => !tags[plain(a)]);
-  await each(need, async (a) => { tags[plain(a)] = cleanTags(list((await fm('artist.getTopTags', { artist: a })).toptags?.tag), a); });
-  if (need.length) saveTags();
-}
-// Five at a time, which stays inside Last.fm's limit. One missing answer doesn't matter; all of them failing does.
-export async function each(items, fn, n = 5) {
+const once = new Map(), keep = (k, fn) => { if (!once.has(k)) once.set(k, fn().catch((e) => { once.delete(k); throw e; })); return once.get(k); };
+// Looks the artist up by one of their songs first, because plenty of artists share a name.
+export const artistId = (s) => keep('a' + plain(s.artist), async () => {
+  const a = plain(s.artist), q = (x) => x.replace(/"/g, '');
+  const hit = ((await dz('/search', { q: `artist:"${q(s.artist)}" track:"${q(bare(s.title))}"`, limit: 10 })).data || []).find((t) => plain(t.artist?.name) === a);
+  if (hit) return hit.artist.id;
+  return ((await dz('/search/artist', { q: s.artist, limit: 10 })).data || []).filter((x) => plain(x.name) === a).sort((x, y) => (y.nb_fan || 0) - (x.nb_fan || 0))[0]?.id;
+});
+const songs = (j) => (j.data || []).filter((t) => t.artist?.name).map((t) => ({ title: t.title, artist: t.artist.name }));
+export const alike = (id) => keep('r' + id, async () => ((await dz(`/artist/${id}/related`, { limit: 20 })).data || []).map((a) => ({ id: a.id, name: a.name })));
+export const mix = async (id) => songs(await dz(`/artist/${id}/radio`, { limit: 25 }));
+export const best = (id) => keep('t' + id, async () => songs(await dz(`/artist/${id}/top`, { limit: 10 })));
+// Several at a time. One missing answer doesn't matter; all of them failing does.
+export async function each(items, fn, n = 8) {
   const todo = [...items]; let ok = 0, bad = null;
-  await Promise.all(Array.from({ length: n }, async () => { while (todo.length) { try { await fn(todo.shift()); ok++; } catch (e) { bad = e; if (e.kind === 'key' || e.kind === 'in' || e.kind === 'net') { todo.length = 0; } } } }));
-  if (bad && (!ok || bad.kind === 'key' || bad.kind === 'in')) throw bad;
+  await Promise.all(Array.from({ length: n }, async () => { while (todo.length) { try { await fn(todo.shift()); ok++; } catch (e) { bad = e; if (e.kind === 'in' || e.kind === 'net') { todo.length = 0; } } } }));
+  if (bad && (!ok || bad.kind === 'in')) throw bad;
 }

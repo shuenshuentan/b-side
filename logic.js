@@ -24,7 +24,7 @@ export function pickSeeds(songs, n, used = new Set(), rand = Math.random) {
   return out;
 }
 
-// `found` is [{ seed, list: [{ title, artist, match }] }]. A song that several of yours point to beats one that a single song points to.
+// `found` is [{ seed, list: [{ title, artist, match }] }]. A song that several of your artists point to beats one that a single song points to.
 export function gather(found) {
   const all = new Map();
   for (const { seed, list } of found) for (const c of list) {
@@ -37,27 +37,19 @@ export function gather(found) {
   return [...all.values()];
 }
 
-const NOISE = /^(seen live|favou?rites?|love|awesome|beautiful|spotify|under \d+ listeners|all|music|good|best|cool|check out|albums i own|\d{4})$|favou?rite/i;
-export const cleanTags = (tags, artist) => (tags || []).filter((t) => t.count >= 5 && !NOISE.test(t.name) && plain(t.name) !== plain(artist)).slice(0, 8).map((t) => [plain(t.name), t.count]);
-// What a playlist sounds like: its artists' tags, counted by how many of their songs are on it.
-export function profile(songs, tags) {
-  const p = {};
-  for (const s of songs) for (const [t, n] of tags[plain(s.artist)] || []) p[t] = (p[t] || 0) + n;
-  return p;
+// Similar artists, each with which of yours led to them. `near` is a Map that grows with every round.
+export function addNear(near, seed, list) {
+  list.forEach((a, i) => { const e = near.get(a.id) || { ...a, from: [] }; if (!e.from.some((f) => plain(f.seed.artist) === plain(seed.artist))) e.from.push({ seed, match: 1 - i / 30 }); near.set(a.id, e); });
 }
-export function alike(tagList, p) {
-  if (!tagList?.length || !Object.keys(p).length) return null;
-  let dot = 0, a = 0, b = 0;
-  for (const [t, n] of tagList) { dot += n * (p[t] || 0); a += n * n; }
-  for (const n of Object.values(p)) b += n * n;
-  return dot / Math.sqrt(a * b);
-}
+// The artists that the most of yours have in common come first. That is what keeps to the mood of a mixed playlist.
+export const nearest = (near, n, { asked = new Set(), known = new Set(), taste = {} } = {}) => [...near.values()].filter((e) => !asked.has(e.id) && !known.has(plain(e.name)))
+  .map((e) => ({ e, p: e.from.reduce((t, f) => t + 0.3 + f.match, 0) * 0.8 ** Math.max(-3, Math.min(6, -(taste[plain(e.name)] || 0))) })).sort((a, b) => b.p - a.p).slice(0, n).map((x) => x.e);
 
 // Best first, with artists spread out. `not` holds songs already there or skipped, `known` holds artists to leave out.
-export function rank(cands, { not = new Set(), known = new Set(), tags = {}, p = {}, taste = {}, max = 3 } = {}) {
+export function rank(cands, { not = new Set(), known = new Set(), taste = {}, max = 3 } = {}) {
   const left = cands.filter((c) => !not.has(c.key) && !known.has(plain(c.artist))).map((c) => {
-    const a = plain(c.artist), v = alike(tags[a], p);
-    return { ...c, vibe: v, points: c.score * (0.35 + (v ?? 0.35)) * 0.8 ** Math.max(-3, Math.min(6, -(taste[a] || 0))) };
+    const a = plain(c.artist);
+    return { ...c, points: c.score * 0.8 ** Math.max(-3, Math.min(6, -(taste[a] || 0))) };
   }).sort((x, y) => y.points - x.points);
   const out = [], count = {};
   while (left.length) {
@@ -70,9 +62,9 @@ export function rank(cands, { not = new Set(), known = new Set(), tags = {}, p =
 }
 
 export function because(c, deck) {
-  const names = [...new Set(c.from.map((f) => f.seed.title))].slice(0, 2), more = c.from.length - names.length;
-  if (more > 0) return `Goes with ${names[0]} and ${c.from.length - 1} more ${deck === 'new' ? 'you play' : 'in here'}`;
-  return `Goes with ${names.join(' and ')}`;
+  const names = [...new Map(c.from.map((f) => [plain(f.seed.artist), f.seed.artist])).values()], n = names.length;
+  if (names.some((a) => plain(a) === plain(c.artist))) return `More from ${c.artist}`;
+  return `Similar to ${n > 2 ? `${names[0]} and ${n - 1} more ${deck === 'new' ? 'you play' : 'in here'}` : names.join(' and ')}`;
 }
 // Spotify's search can return covers and karaoke, so the title and the artist both have to agree.
 export function pickMatch(results, want) {

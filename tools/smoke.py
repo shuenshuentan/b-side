@@ -27,35 +27,35 @@ def spotify(r):
     elif p == '/search': t, ar = a['q'].split('" artist:"') if '"' in a['q'] else ('', ''); t = t.replace('track:"', ''); ar = ar.rstrip('"'); assert int(a['limit']) <= 10; j = dict(tracks=dict(items=[track(t, 'Karaoke Crew')] + ([] if t == 'Salt' else [track(t, ar)])))
     else: raise Exception(p)
     r.fulfill(status=200, headers=H, content_type='application/json', body=json.dumps(j))
-def lastfm(r):
-    a = dict(U.parse_qsl(U.urlparse(r.request.url).query)); m = a['method']; H = {'Access-Control-Allow-Origin': '*'}
-    if a['api_key'] != 'b' * 32: j = dict(error=10)
-    elif m == 'track.getSimilar': n = len(a['track']) + ord(a['track'][-1]); j = dict(similartracks=dict(track=[dict(name=W[(n + k * 2) % len(W)], artist=dict(name=A[(n + k * 2) % len(W) % 8]), match=1 - k / 12) for k in range(9)]))
-    elif m == 'artist.getTopTags': j = dict(toptags=dict(tag=[dict(name='indie folk', count=100), dict(name='seen live', count=90)]))
-    else: j = {}
-    r.fulfill(status=200, headers=H, content_type='application/json', body=json.dumps(j))
+def deezer(r):
+    u = U.urlparse(r.request.url); a = dict(U.parse_qsl(u.query)); p = u.path.split('/'); assert a['output'] == 'jsonp'; art = lambda i: dict(id=i, name=A[i], nb_fan=9)
+    if p[1] == 'search': n = a['q'].split('"')[1] if '"' in a['q'] else a['q']; j = dict(data=[dict(title='x', artist=art(A.index(n)))] if n in A else [])
+    elif p[3] == 'related': j = dict(data=[art((int(p[2]) + k) % 8) for k in (3, 4, 5, 1)])
+    elif p[3] == 'radio': j = dict(data=[dict(title=W[(int(p[2]) * 3 + k) % 15], artist=art((int(p[2]) + k) % 8)) for k in range(4)])
+    else: j = dict(data=[dict(title=W[(int(p[2]) * 2 + k) % 15], artist=art(int(p[2]))) for k in range(6)])
+    r.fulfill(status=200, content_type='application/javascript', body=f"{a['callback']}({json.dumps(j)})")
 def token(r):
     log.append(('TOKEN', r.request.post_data)); r.fulfill(status=200, headers={'Access-Control-Allow-Origin': '*'}, content_type='application/json', body=json.dumps(dict(access_token='good', refresh_token='r2', expires_in=3600)))
 errs = []
 with sync_playwright() as p:
     b = p.chromium.launch()
     def page(w=393, h=759, signed=True):
-        c = b.new_context(viewport=dict(width=w, height=h), device_scale_factor=2, has_touch=True, service_workers='block'); g = c.new_page(); g.on('pageerror', lambda e: errs.append(str(e))); g.set_default_timeout(8000)
-        c.route('https://api.spotify.com/**', spotify); c.route('https://ws.audioscrobbler.com/**', lastfm); c.route('https://accounts.spotify.com/api/token', token)
+        c = b.new_context(viewport=dict(width=w, height=h), device_scale_factor=2, has_touch=True, service_workers='block'); g = c.new_page(); g.on('pageerror', lambda e: None if 'sandboxed' in str(e) else errs.append(str(e))); g.set_default_timeout(8000)
+        c.route('https://api.spotify.com/**', spotify); c.route('https://api.deezer.com/**', deezer); c.route('https://accounts.spotify.com/api/token', token)
         def auth(r): a = dict(U.parse_qsl(U.urlparse(r.request.url).query)); log.append(('AUTH', a)); r.fulfill(status=302, headers={'Location': a['redirect_uri'] + '?code=abc&state=' + a['state']})
         c.route('https://accounts.spotify.com/authorize**', auth)
         c.route('https://open.spotify.com/**', lambda r: r.fulfill(content_type='text/html', body='<body style="margin:0;background:#444;color:#fff;font:16px sans-serif;padding:28px 16px">Spotify player goes here</body>'))
-        if signed: c.add_init_script("if(!localStorage['b-side-v1'])localStorage['b-side-v1']=JSON.stringify({cid:'%s',key:'%s',tok:{a:'good',r:'r',until:Date.now()+9e6}})" % ('a' * 32, 'b' * 32))
+        if signed: c.add_init_script("if(!localStorage['b-side-v1'])localStorage['b-side-v1']=JSON.stringify({cid:'%s',tok:{a:'good',r:'r',until:Date.now()+9e6}})" % ('a' * 32))
         g.goto(BASE); return g
     shot = lambda g, n: out and g.screenshot(path=f'{out}/{n}.png')
-    title = lambda g: g.inner_text('.title')
+    title = lambda g: g.inner_text('.title') + ' | ' + g.inner_text('.artist')
     ready = lambda g: (g.wait_for_selector('.title'), g.wait_for_timeout(500))
-    # first time: both keys, a wrong one, then Spotify and back
+    # first time: a wrong Client ID, a right one, then Spotify and back
     g = page(signed=False); g.wait_for_selector('form'); shot(g, 'setup'); g.fill('input', 'nope'); g.click('.go'); assert '32' in g.inner_text('.err')
-    g.fill('input', 'a' * 32); g.click('.go'); g.wait_for_selector('text=2 of 2'); g.fill('input', 'c' * 32); g.click('.go'); g.wait_for_selector('text=accept that key')
-    g.fill('input', 'b' * 32); g.click('.go'); g.wait_for_selector('text=All set'); g.click('[data-do=in]'); g.wait_for_selector('.shelf')
+    g.fill('input', 'a' * 32); g.click('.go'); g.wait_for_selector('text=All set'); g.click('[data-do=in]'); g.wait_for_selector('.shelf')
     a = [x for x in log if x[0] == 'AUTH'][0][1]; assert a['redirect_uri'] == BASE and a['code_challenge_method'] == 'S256' and 'code_verifier=' in [x for x in log if x[0] == 'TOKEN'][0][1]; assert '?' not in g.url
     assert g.locator('.shelf button').count() == 8 and not g.locator('text=Not mine').count(); shot(g, 'home')
+    # (errors about being sandboxed come from the test's own scripts meeting Deezer's locked frame)
     # a playlist: add, undo, skip
     g.click('text=Sunday cooking'); ready(g); shot(g, 'song'); one = title(g); log.clear(); g.click('[data-do=add]'); g.wait_for_selector('text=Added to Sunday cooking'); ready(g); assert title(g) != one
     w = [x for x in log if x[0] == 'POST']; assert w[0][1] == '/playlists/p0/items' and 'uris' in w[0][3]; shot(g, 'added')
@@ -64,7 +64,7 @@ with sync_playwright() as p:
     seen = {one, two}
     for _ in range(40):
         if g.locator('.again').count(): break
-        if g.locator('.title').count(): assert title(g) not in seen, title(g); seen.add(title(g)); g.keyboard.press('ArrowLeft'); assert 'Salt' not in seen
+        if g.locator('.title').count(): assert title(g) not in seen, title(g); seen.add(title(g)); g.keyboard.press('ArrowLeft'); assert not any(x.startswith('Salt |') for x in seen)
         g.wait_for_timeout(750)
     assert g.locator('.again').count(); shot(g, 'end')
     g.click('.opt'); g.wait_for_timeout(900); assert 'New artists only' in g.inner_text('.opt'); g.click('[aria-label=Back]'); g.wait_for_selector('.shelf')

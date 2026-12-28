@@ -1,5 +1,5 @@
 // Opens from the copy on the phone. Changes only reach people when VERSION is bumped, here and in app.js.
-const VERSION = 'bside-v1';
+const VERSION = 'bside-v2';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'logic.js', 'net.js', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => e.waitUntil((async () => {
   const c = await caches.open(VERSION); await c.addAll(SHELL.map((f) => new Request(f, { cache: 'reload' })));
@@ -9,6 +9,6 @@ self.addEventListener('install', (e) => e.waitUntil((async () => {
 })()));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x.startsWith('bside-') && x !== VERSION).map((x) => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin || e.request.url.includes('/tools/')) return;
   e.respondWith(caches.open(VERSION).then(async (c) => await c.match(e.request, { ignoreSearch: true }) || (e.request.mode === 'navigate' && await c.match('index.html')) || fetch(e.request)));
 });

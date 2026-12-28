@@ -1,6 +1,6 @@
 import * as L from './logic.js';
 import * as N from './net.js';
-const VERSION = 1, { st, save } = N, $ = (q, r = document) => r.querySelector(q), app = $('#app');
+const VERSION = 2, { st, save } = N, $ = (q, r = document) => r.querySelector(q), app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const icon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const I = { back: icon('M15 4 7 12l8 8'), dots: icon('M4 7h16M4 17h16') };
@@ -15,26 +15,20 @@ function say(text, act) {
 function show(html, cls = '') { app.className = cls; app.innerHTML = html; app.scrollTop = 0; }
 
 /* ---- first time ---- */
-const steps = (n) => `<p class="n">${n} of 2</p>`;
 function setup(msg = '') {
   deck = null;
   if (!N.cid()) {
-    show(`<div class="set">${steps(1)}<h1>Let B-Side see your playlists</h1>
+    show(`<div class="set"><h1>Let B-Side see your playlists</h1>
       <ol><li>Open the <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify developer page</a>, log in and tap <b>Create app</b>. Any name works. It needs Premium.</li>
       <li>Under <b>Redirect URIs</b>, add exactly this:<button class="copy" data-do="copy">${esc(N.home())}<i>Copy</i></button></li>
       <li>Tick <b>Web API</b>, save, and copy the <b>Client ID</b>. Leave the secret alone.</li></ol>
       <form data-do="cid"><label>Client ID<input name="v" autocapitalize="off" autocomplete="off" spellcheck="false" required></label><p class="err" role="alert">${esc(msg)}</p><button class="go">Next</button></form></div>`);
-  } else if (!N.lastKey()) {
-    show(`<div class="set">${steps(2)}<h1>Let it hear what goes together</h1>
-      <p>Last.fm knows which songs people play side by side. It’s free.</p>
-      <ol><li>Open <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener">Last.fm’s key page</a> and log in or sign up.</li><li>Give it any name, leave the callback empty, and copy the <b>API key</b>.</li></ol>
-      <form data-do="key"><label>API key<input name="v" autocapitalize="off" autocomplete="off" spellcheck="false" required></label><p class="err" role="alert">${esc(msg)}</p><button class="go">Next</button></form></div>`);
   } else show(`<div class="set"><h1>All set. Connect Spotify and pick a playlist.</h1><p class="err" role="alert">${esc(msg)}</p><button class="go" data-do="in">Connect Spotify</button><button class="link" data-do="settings">Settings</button></div>`);
 }
 
 /* ---- your playlists ---- */
 async function start() {
-  if (!N.cid() || !N.lastKey() || !st.tok) return setup();
+  if (!N.cid() || !st.tok) return setup();
   deck = null; if (leaving) return location.reload();
   if (mine) return shelf();
   show('<p class="wait">Getting your playlists</p>');
@@ -90,20 +84,24 @@ async function songsFor(d) {
   d.songs = [...new Map((top.length >= 10 ? top : [...top, ...kept]).map((s) => [L.keyOf(s), s])).values()];
   d.has = new Set([...top, ...kept].map(L.keyOf)); d.known = new Set([...[...top, ...kept].flatMap((s) => s.artists), ...[...ar, ...br].map((x) => x.name)].map(L.plain));
 }
-// One round: pick songs to start from, ask what goes with them, then sort by how well each fits the whole playlist.
+// One round: pick songs to start from, find the artists they have in common, then take those artists' best songs.
 async function round(d) {
   if (!d.songs) await songsFor(d);
   if (!d.songs.length) { d.end = d.id === 'new' ? 'Play some music on Spotify first, so there’s something to go on' : 'Put a song or two in here first'; d.dry = true; return; }
-  let seeds = L.pickSeeds(d.songs, 20, d.used); if (!seeds.length) { d.used.clear(); d.again = (d.again || 0) + 1; seeds = L.pickSeeds(d.songs, 20); }
-  seeds.forEach((s) => d.used.add(L.keyOf(s)));
-  const found = []; await N.each(seeds, async (seed) => { found.push({ seed, list: await N.similar(seed) }); });
-  if (found.reduce((n, f) => n + f.list.length, 0) < 25) await N.each(seeds.slice(0, 6), async (seed) => { // rare songs: go by the artist instead
-    const near = (await N.similarArtists(seed.artist)).slice(0, 5); await N.each(near, async (a) => { found.push({ seed, list: (await N.artistSongs(a.name)).map((s) => ({ ...s, match: a.match * 0.6 })) }); }, 2); }, 2);
-  const not = new Set([...d.has, ...d.seen, ...(st.skip[d.id] || [])]), known = d.id === 'new' || st.only[d.id] ? d.known : new Set(), taste = st.taste;
-  const max = d.id === 'new' ? 1 : 2, cands = L.gather(found), rough = L.rank(cands, { not, known, taste, max }).slice(0, 45);
-  const count = {}; for (const s of d.songs) count[s.artist] = (count[s.artist] || 0) + 1;
-  await N.learnTags([...Object.keys(count).sort((a, b) => count[b] - count[a]).slice(0, 25), ...rough.map((c) => c.artist)]).catch((e) => { if (e.kind !== 'fm') throw e; });
-  d.queue = L.rank(rough, { tags: N.tags, p: L.profile(d.songs, N.tags), taste, max }).slice(0, 30); d.rounds++;
+  let seeds = L.pickSeeds(d.songs, 14, d.used); if (!seeds.length) { d.used.clear(); seeds = L.pickSeeds(d.songs, 14); }
+  seeds.forEach((s) => d.used.add(L.keyOf(s))); seeds = [...new Map(seeds.map((s) => [L.plain(s.artist), s])).values()];
+  const near = d.near ||= new Map(), asked = d.asked ||= new Set(), found = [], taste = st.taste;
+  const not = new Set([...d.has, ...d.seen, ...(st.skip[d.id] || [])]), known = d.id === 'new' || st.only[d.id] ? d.known : new Set();
+  await N.each(seeds, async (seed) => {
+    const id = await N.artistId(seed); if (!id) return;
+    const [close, mix] = await Promise.all([N.alike(id), N.mix(id)]);
+    L.addNear(near, seed, close); found.push({ seed, list: mix.map((s) => ({ ...s, match: 0.3 })) });
+  });
+  await N.each(L.nearest(near, 16, { asked, known, taste }), async (a) => {
+    asked.add(a.id); const list = await N.best(a.id);
+    for (const f of a.from) found.push({ seed: f.seed, list: list.map((s, i) => ({ ...s, match: f.match * (1 - i * 0.04) })) });
+  });
+  d.queue = L.rank(L.gather(found), { not, known, taste, max: d.id === 'new' ? 1 : 2 }).slice(0, 30); d.rounds++;
 }
 // Keeps two songs ready behind the one showing.
 async function more(d) {
@@ -140,16 +138,16 @@ function sheet(html) { const s = $('#sheet'); s.innerHTML = html; s.showModal();
 const settings = () => sheet(`<h2>Settings</h2>
   ${st.tok ? '<button data-do="out">Disconnect Spotify<small>Your playlists stay as they are</small></button>' : ''}
   <button data-do="forget">Bring back skipped songs<small>${Object.values(st.skip).reduce((n, a) => n + a.length, 0)} skipped so far</small></button>
-  <button data-do="cid0">Change the Spotify Client ID</button><button data-do="key0">Change the Last.fm key</button>
-  <p>Matches come from <a href="https://www.last.fm" target="_blank" rel="noopener">Last.fm</a>, songs from Spotify. Version ${VERSION}</p><button data-do="close">Close</button>`);
+  <button data-do="cid0">Change the Spotify Client ID</button>
+  <p>Matches come from <a href="https://www.deezer.com" target="_blank" rel="noopener">Deezer</a>, songs from Spotify. Version ${VERSION}</p><button data-do="close">Close</button>`);
 const acts = {
   copy: (b) => navigator.clipboard.writeText(N.home()).then(() => { $('i', b).textContent = 'Copied'; }, () => say('Press and hold the address to copy it')),
   in: () => N.signIn(), settings, close: () => $('#sheet').close(), home: () => history.back(), skip: () => choose(false), add: () => choose(true), more: () => { deck.dry = false; if (deck.songs && !deck.songs.length) deck.songs = null; deck.end = ''; drawSong(); more(deck); },
-  only: () => { st.only[deck.id] = !st.only[deck.id]; save(); for (const s of [...deck.ready, ...(deck.now ? [deck.now] : [])]) deck.seen.delete(s.key); Object.assign(deck, { queue: [], ready: [], now: null, end: '' }); const d = deck = { ...deck, busy: false, seen: new Set(deck.seen), used: new Set() }; drawDeck(); more(d); },
+  only: () => { st.only[deck.id] = !st.only[deck.id]; save(); for (const s of [...deck.ready, ...(deck.now ? [deck.now] : [])]) deck.seen.delete(s.key); Object.assign(deck, { queue: [], ready: [], now: null, end: '' }); const d = deck = { ...deck, busy: false, seen: new Set(deck.seen), used: new Set(), near: null, asked: null }; drawDeck(); more(d); },
   to: () => sheet(`<h2>Save new finds to</h2><button data-to="liked">Liked Songs</button>${mine.map((p) => `<button data-to="${esc(p.id)}">${esc(p.name)}</button>`).join('')}`),
   forget: () => { st.skip = {}; st.taste = {}; save(); $('#sheet').close(); say('Skipped songs can come up again'); },
   out: () => { st.tok = null; save(); mine = null; $('#sheet').close(); setup(); },
-  cid0: () => { st.cid = ''; st.tok = null; save(); mine = null; $('#sheet').close(); setup(); }, key0: () => { st.key = ''; save(); $('#sheet').close(); setup(); },
+  cid0: () => { st.cid = ''; st.tok = null; save(); mine = null; $('#sheet').close(); setup(); },
 };
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
@@ -157,16 +155,15 @@ document.addEventListener('click', (e) => {
   else if (b.dataset.to) { st.to = b.dataset.to; save(); $('#sheet').close(); $('.opt').textContent = `Saves to ${target() === 'liked' ? 'Liked Songs' : names()[target()]}`; }
   else if (b.dataset.do) acts[b.dataset.do]?.(b);
 });
-document.addEventListener('submit', async (e) => {
+document.addEventListener('submit', (e) => {
   e.preventDefault(); const f = e.target, v = f.v.value.trim(), err = $('.err', f);
   if (!/^[0-9a-f]{32}$/i.test(v)) { err.textContent = 'That should be 32 letters and numbers. Copy it again.'; return; }
-  if (f.dataset.do === 'cid') { st.cid = v; save(); return setup(); }
-  err.textContent = 'Checking'; try { await N.checkKey(v); save(); start(); } catch (x) { err.textContent = x.message; }
+  st.cid = v; save(); setup();
 });
 
 addEventListener('keydown', (e) => { if (deck && !$('#sheet').open) { if (e.key === 'ArrowLeft') choose(false); if (e.key === 'ArrowRight') choose(true); } });
 addEventListener('popstate', () => { $('#sheet').close(); if (deck) start(); });
 $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') e.target.close(); });
 
-if ('serviceWorker' in navigator) { const had = navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { if (deck) leaving = true; else if (!$('.set')) location.reload(); } }); }
+if ('serviceWorker' in navigator) { const had = navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { if (deck) leaving = true; else if (!$('.set input')?.value) location.reload(); } }); }
 (async () => { try { await N.comeBack(); } catch (e) { return setup(e.message); } start(); })();

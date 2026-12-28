@@ -1,0 +1,16 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>B-Side matching</title>
+<style>body{font:19px/1.4 system-ui;max-width:600px;margin:24px auto;padding:0 20px}textarea,button{font:inherit;width:100%;padding:12px}</style>
+<h1>Try the matching</h1><p>One song per line: artist - song</p><textarea rows="6"></textarea><button>Find</button><ol></ol><p id="note"></p>
+<script type="module">
+import * as L from '../logic.js'; import * as N from '../net.js';
+document.querySelector('button').onclick = async () => {
+  const ol = document.querySelector('ol'), note = document.querySelector('#note'), t = Date.now(); ol.innerHTML = ''; note.textContent = 'Looking';
+  try {
+    const seeds = document.querySelector('textarea').value.split('\n').map((l) => l.split(' - ')).filter((x) => x[1]).map(([a, b]) => ({ artist: a.trim(), title: b.trim() })), near = new Map(), found = [];
+    await N.each(seeds, async (seed) => { const id = await N.artistId(seed); if (!id) return; const [c, m] = await Promise.all([N.alike(id), N.mix(id)]); L.addNear(near, seed, c); found.push({ seed, list: m.map((s) => ({ ...s, match: 0.3 })) }); });
+    await N.each(L.nearest(near, 16), async (a) => { const list = await N.best(a.id); for (const f of a.from) found.push({ seed: f.seed, list: list.map((s, i) => ({ ...s, match: f.match * (1 - i * 0.04) })) }); });
+    for (const c of L.rank(L.gather(found), { not: new Set(seeds.map(L.keyOf)), max: 2 }).slice(0, 20)) { const li = document.createElement('li'); li.textContent = `${c.title}, ${c.artist}. ${L.because(c)}`; ol.append(li); }
+    note.textContent = `Done in ${((Date.now() - t) / 1000).toFixed(1)} seconds`;
+  } catch (e) { note.textContent = e.message; }
+};
+</script></html>
