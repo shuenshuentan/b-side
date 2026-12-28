@@ -25,6 +25,7 @@ def spotify(r):
     elif p == '/me/top/tracks': j = dict(items=[track(f'Top {i}', A[i % 4]) for i in range(20)])
     elif p == '/me/top/artists': j = dict(items=[dict(name=A[0])])
     elif p == '/me/tracks': j = dict(next=None, items=[dict(track=track('Kept', A[1]))])
+    elif p == '/search' and a['q'].startswith('track:'): x = a['q'].split('"'); j = dict(tracks=dict(items=[track(x[1], 'Karaoke Crew'), track(x[1], x[3])]))
     elif p == '/search': ar = a['q'].split('"')[1]; assert int(a['limit']) <= 10; o = int(a['offset']); j = dict(tracks=dict(items=[track(t, ar) for t in W[o:o + 8]] + [track('Not theirs', 'Karaoke Crew'), track('Honeycomb - Live at Home', ar)]))
     else: raise Exception(p)
     r.fulfill(status=200, headers=H, content_type='application/json', body=json.dumps(j))
@@ -39,6 +40,12 @@ def mood(r):
     if mode.get('nomood'): return r.fulfill(status=500, headers={'Access-Control-Allow-Origin': '*'}, body='')
     f = lambda i: dict(href='https://open.spotify.com/track/' + i, energy=.95 if i in LOUD else .3 + (int(i[2:]) % 7) / 100, valence=.4, acousticness=.5, danceability=.5, loudness=-9, instrumentalness=0, speechiness=.04, tempo=100)
     r.fulfill(status=200, headers={'Access-Control-Allow-Origin': '*'}, content_type='application/json', body=json.dumps(dict(content=[f(i) for i in ids])))
+def labs(r):
+    u = U.urlparse(r.request.url); a = dict(U.parse_qsl(u.query))
+    if mode.get('nolab'): return r.abort()
+    if 'search' in u.path: j = [dict(recording_name=a['query'].split(' ', 2)[-1], recording_mbid='m', artist_credit_name=n) for n in A if a['query'].startswith(n)]; j = [dict(x, recording_name=a['query'][len(x['artist_credit_name']) + 1:]) for x in j]
+    else: j = [dict(recording_name='Arm in Arm', artist_credit_name=A[6], score=90), dict(recording_name='Salt', artist_credit_name=A[7], score=80)]
+    r.fulfill(status=200, headers={'Access-Control-Allow-Origin': '*'}, content_type='application/json', body=json.dumps(j))
 def lyrics(r): # only songs starting with a letter up to N are love songs here
     a = dict(U.parse_qsl(U.urlparse(r.request.url).query)); log.append(('WORDS', a['track_name'])); love = a['track_name'][0] <= 'n' and not a['track_name'].startswith('home')
     r.fulfill(status=200, headers={'Access-Control-Allow-Origin': '*'}, content_type='application/json', body=json.dumps([dict(artistName=a['artist_name'], plainLyrics=('I love you, my darling, kiss me and hold me tonight ' if love else 'Driving down the road with the radio on and the city lights ') * 5)]))
@@ -49,7 +56,7 @@ with sync_playwright() as p:
     b = p.chromium.launch()
     def page(w=393, h=759, signed=True):
         c = b.new_context(viewport=dict(width=w, height=h), device_scale_factor=2, has_touch=True, service_workers='block'); g = c.new_page(); g.on('pageerror', lambda e: None if 'sandboxed' in str(e) else errs.append(str(e))); g.set_default_timeout(8000)
-        c.route('https://api.spotify.com/**', spotify); c.route('https://api.deezer.com/**', deezer); c.route('https://api.reccobeats.com/**', mood); c.route('https://lrclib.net/**', lyrics); c.route('https://accounts.spotify.com/api/token', token)
+        c.route('https://api.spotify.com/**', spotify); c.route('https://api.deezer.com/**', deezer); c.route('https://api.reccobeats.com/**', mood); c.route('https://lrclib.net/**', lyrics); c.route('https://labs.api.listenbrainz.org/**', labs); c.route('https://accounts.spotify.com/api/token', token)
         def auth(r): a = dict(U.parse_qsl(U.urlparse(r.request.url).query)); log.append(('AUTH', a)); r.fulfill(status=302, headers={'Location': a['redirect_uri'] + '?code=abc&state=' + a['state']})
         c.route('https://accounts.spotify.com/authorize**', auth)
         c.route('https://open.spotify.com/**', lambda r: r.fulfill(content_type='text/html', body='<body style="margin:0;background:#444;color:#fff;font:16px sans-serif;padding:28px 16px">Spotify player goes here</body>'))
@@ -74,7 +81,7 @@ with sync_playwright() as p:
         if g.locator('.again').count(): break
         if g.locator('.title').count(): assert title(g) not in seen, title(g); seen.add(title(g)); g.keyboard.press('ArrowLeft'); assert not any(x.startswith('Salt |') for x in seen)
         g.wait_for_timeout(750)
-    assert g.locator('.again').count(); shot(g, 'end')
+    assert g.locator('.again').count(); assert any(x.startswith('Arm in Arm') for x in seen), seen; shot(g, 'end')
     g.click('.opt'); g.wait_for_timeout(900); assert 'New artists only' in g.inner_text('.opt'); g.click('[aria-label=Back]'); g.wait_for_selector('.shelf')
     # opening it again shows the song that was next at once, before anything is looked up
     g.click('text=Rainy commute'); ready(g); was = title(g); g.wait_for_timeout(1500); g.click('[aria-label=Back]'); g.wait_for_selector('.shelf'); g.reload(); g.wait_for_selector('.shelf'); g.click('text=Rainy commute'); assert g.locator('.title').count() and title(g) == was; g.click('[aria-label=Back]'); g.wait_for_selector('.shelf')
@@ -86,7 +93,7 @@ with sync_playwright() as p:
     g.click('[data-open=new]'); ready(g); shot(g, 'new'); assert not any(x in g.inner_text('.artist') for x in A[:4]); log.clear(); g.click('[data-do=add]'); g.wait_for_selector('text=Saved to Liked'); assert [x for x in log if x[0] == 'PUT'][0][1] == '/me/library'
     g.click('.opt'); g.click('#sheet >> text=Focus'); assert 'Focus' in g.inner_text('.opt'); g.go_back(); g.wait_for_selector('.shelf'); g.click('[aria-label=Settings]'); g.wait_for_timeout(300); shot(g, 'settings'); g.click('#sheet >> text=Close')
     # without mood data it still works, by artist
-    mode['nomood'] = 1; g.reload(); g.wait_for_selector('.shelf'); g.click('text=Focus'); g.set_default_timeout(20000); ready(g); assert 'Similar to' in g.inner_text('.why'); mode.clear(); g.click('[aria-label=Back]'); g.wait_for_selector('.shelf')
+    mode['nomood'] = mode['nolab'] = 1; g.reload(); g.wait_for_selector('.shelf'); g.click('text=Focus'); g.set_default_timeout(20000); ready(g); assert 'Similar to' in g.inner_text('.why'); mode.clear(); g.click('[aria-label=Back]'); g.wait_for_selector('.shelf')
     # a refused add puts the song back
     mode['deny'] = 1; g.click('text=Rainy commute'); ready(g); g.click('[data-do=add]'); g.wait_for_selector('text=Spotify said no'); mode.clear(); g.context.close()
     # sizes: nothing sideways, nothing cut, buttons on screen

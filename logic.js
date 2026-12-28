@@ -48,6 +48,18 @@ export function rank(cands, { not = new Set(), known = new Set(), taste = {}, ma
   return out;
 }
 
+// Songs that people play in one sitting with yours. `found` is [{ seed, list: [{ title, artist, score }] }]; the more of yours point to a song, the better.
+export function tally(found, { not = new Set(), known = new Set() } = {}) {
+  const all = new Map();
+  for (const { seed, list } of found) for (const c of list) {
+    const key = keyOf(c); if (not.has(key) || known.has(plain(c.artist)) || odd(c.title)) continue;
+    const e = all.get(key) || { title: c.title, artist: c.artist, key, sum: 0, from: [] }; e.sum += 0.3 + c.score / list[0].score; e.from.push({ seed, match: 1 }); all.set(key, e);
+  }
+  return [...all.values()].sort((a, b) => b.sum - a.sum);
+}
+// Search can answer with covers and karaoke, so the title and the artist both have to agree.
+export const pickMatch = (results, want) => results.find((r) => r?.uri && bare(r.name) === bare(want.title) && !odd(r.name) && r.artists.some((x) => { const n = plain(x.name), a = plain(want.artist); return n === a || (n.length > 3 && a.startsWith(n + ' ')); })) || null;
+
 /* ---- mood: how a song sounds, as numbers where 1 is a clear difference ---- */
 export const feel = (f) => [f.energy / 0.2 * 1.3, f.valence / 0.24 * 1.1, f.acousticness / 0.32 * 0.8, f.danceability / 0.16 * 0.8, f.loudness / 4 * 0.5, f.instrumentalness / 0.35 * 0.5, Math.min(f.speechiness, 0.5) / 0.12 * 0.4, Math.log2(f.tempo || 110)];
 export function gap(a, b) {

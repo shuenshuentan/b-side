@@ -1,7 +1,7 @@
 import * as L from './logic.js';
 import * as N from './net.js';
 import { isLove, named } from './words.js';
-const VERSION = 5, { st, save } = N, $ = (q, r = document) => r.querySelector(q), app = $('#app');
+const VERSION = 6, { st, save } = N, $ = (q, r = document) => r.querySelector(q), app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const icon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const I = { back: icon('M15 4 7 12l8 8'), dots: icon('M4 7h16M4 17h16') };
@@ -54,7 +54,7 @@ function trouble(e, again) {
 const make = (id, from = {}) => ({ id, name: (mine || []).find((x) => x.id === id)?.name || 'Something new', queue: [], ready: [], used: new Set(), seen: new Set(from.seen), shown: [], pool: [], rounds: 0, songs: from.songs, has: from.has, known: from.known, feels: from.feels, mood: from.mood, full: from.full, no: from.no });
 const live = (d) => deck === d || d.early;
 /* The next few songs of each playlist wait on the phone, so opening it again needs no looking first. */
-const NEXT = 'b-side-next', STAMP = 2; let stash = {}; try { stash = JSON.parse(localStorage.getItem(NEXT)) || {}; } catch {} if (stash.v !== STAMP) stash = { v: STAMP };
+const NEXT = 'b-side-next', STAMP = 3; let stash = {}; try { stash = JSON.parse(localStorage.getItem(NEXT)) || {}; } catch {} if (stash.v !== STAMP) stash = { v: STAMP };
 const putBy = () => { try { localStorage.setItem(NEXT, JSON.stringify(stash)); } catch {} };
 function keepNext(d) { const l = [d.now, ...d.ready].filter(Boolean).slice(0, 4).map(({ id, uri, name, title, artist, artists, key, why, v }) => ({ id, uri, name, title, artist, artists, key, why, v })); if (l.length) stash[d.id] = l; else delete stash[d.id]; putBy(); }
 function wake(id) {
@@ -117,12 +117,21 @@ async function round(d) {
   seeds.forEach((s) => d.used.add(L.keyOf(s))); seeds = [...new Map(seeds.map((s) => [L.plain(s.artist), s])).values()];
   const near = d.near ||= new Map(), asked = d.asked ||= new Set(), taste = st.taste;
   const not = new Set([...d.has, ...d.seen, ...(st.skip[d.id] || [])]), known = d.id === 'new' || st.only[d.id] ? d.known : new Set();
+  // Songs played together with these. They all add up in d.found, so an answer that comes late counts in the next round.
+  const found = d.found ||= [], tried = d.tried ||= new Set();
+  const asking = N.each(seeds, async (seed) => { const list = await N.together(seed); if (list.length) found.push({ seed, list }); }).catch(() => {});
   const [own] = await Promise.all([d.full || (small && d.mood) ? null : N.moods((d.songs = L.shuffle(d.songs)).slice(0, small ? 40 : 9999)).catch(() => []), N.each(seeds, async (seed) => { const id = await N.artistId(seed); if (id) L.addNear(near, seed, await N.alike(id)); })]);
   if (own) { d.feels = d.songs.slice(0, own.length).map((s, i) => ({ s, v: own[i] })).filter((x) => x.v); d.mood = L.moodOf(d.feels); d.full = !small || d.songs.length <= 40; }
-  const cands = new Map(), who = L.nearest(near, small ? 7 : 16, { asked, known, taste }); who.forEach((a) => asked.add(a.id));
+  await Promise.race([asking, new Promise((r) => setTimeout(r, small ? 600 : 5000))]);
+  const pairs = L.tally(found, { not: new Set([...not, ...tried]), known }).slice(0, small ? 8 : 24); pairs.forEach((p) => tried.add(p.key));
+  const cands = new Map(), who = L.nearest(near, small ? (pairs.length > 5 ? 4 : 7) : pairs.length > 12 ? 10 : 16, { asked, known, taste }); who.forEach((a) => asked.add(a.id));
   const close = (a) => a.from.reduce((t, f) => t + 0.3 + f.match, 0), top = Math.max(1, ...who.map(close));
   await N.each(who.flatMap((a) => small ? [[a, 0]] : [[a, 0], [a, 1]]), async ([a, page]) => {
     for (const t of await N.songsBy(a.name, page)) { const s = L.toSong(t); if (!s || L.odd(t.name)) continue; const key = L.keyOf({ artist: a.name, title: s.title }); if (!cands.has(key) && !s.artists.some((x) => not.has(L.keyOf({ artist: x, title: s.title })))) cands.set(key, { ...s, name: s.title, artist: a.name, key, from: a.from, near: 0.5 + close(a) / top }); }
+  }, 7);
+  await N.each(pairs, async (p) => {
+    const s = L.toSong(await N.find(p)); if (!s || s.artists.some((x) => not.has(L.keyOf({ artist: x, title: s.title })))) return;
+    const n = 0.9 + 0.9 * p.sum / pairs[0].sum, old = cands.get(p.key); if (old) old.near = Math.max(old.near, n) + 0.3; else cands.set(p.key, { ...s, name: s.title, artist: p.artist, key: p.key, from: p.from, near: n });
   }, 7);
   let list = [...cands.values()];
   if (d.mood) { const v = await N.moods(list); list = list.map((c, i) => ({ ...c, v: v[i] })).filter((c) => c.v); }
@@ -174,7 +183,7 @@ const settings = () => sheet(`<h2>Settings</h2>
   ${st.tok ? '<button data-do="out">Disconnect Spotify<small>Your playlists stay as they are</small></button>' : ''}
   <button data-do="forget">Bring back skipped songs<small>${Object.values(st.skip).reduce((n, a) => n + a.length, 0)} skipped so far</small></button>
   <button data-do="cid0">Change the Spotify Client ID</button>
-  <p>Matches come from <a href="https://www.deezer.com" target="_blank" rel="noopener">Deezer</a> and <a href="https://reccobeats.com" target="_blank" rel="noopener">ReccoBeats</a>, what songs are about from <a href="https://lrclib.net" target="_blank" rel="noopener">LRCLIB</a>, songs from Spotify. Version ${VERSION}</p><button data-do="close">Close</button>`);
+  <p>Matches come from <a href="https://www.deezer.com" target="_blank" rel="noopener">Deezer</a>, <a href="https://listenbrainz.org" target="_blank" rel="noopener">ListenBrainz</a> and <a href="https://reccobeats.com" target="_blank" rel="noopener">ReccoBeats</a>, what songs are about from <a href="https://lrclib.net" target="_blank" rel="noopener">LRCLIB</a>, songs from Spotify. Version ${VERSION}</p><button data-do="close">Close</button>`);
 // Starts this playlist over after a choice above changed, without fetching its songs again.
 function again() { const o = deck; for (const s of [...o.ready, ...(o.now ? [o.now] : [])]) o.seen.delete(s.key); delete stash[o.id]; putBy(); deck = make(o.id, o); deck.deep = false; drawDeck(); more(deck); }
 const acts = {

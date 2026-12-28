@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>B-Side played together</title><style>body{font:18px/1.4 system-ui;max-width:760px;margin:24px auto;padding:0 20px}textarea,button{font:inherit;width:100%;padding:12px;box-sizing:border-box}pre{white-space:pre-wrap}</style>
+<h1>Played together</h1><p>One song per line: artist - song</p><textarea rows="6"></textarea><button>Find</button><pre></pre>
+<script type="module">
+import * as L from '../logic.js'; import * as N from '../net.js';
+document.querySelector('button').onclick = async () => {
+  const p = document.querySelector('pre'), o = (s) => { p.textContent += s + '\n'; }; p.textContent = ''; const t = Date.now(), found = [];
+  const seeds = document.querySelector('textarea').value.split('\n').map((l) => l.split(' - ')).filter((x) => x[1]).map(([a, b]) => ({ artist: a.trim(), title: b.trim() }));
+  await N.each(seeds, async (seed) => { const s = Date.now(); try { const list = await N.together(seed); o(`${list.length} for ${seed.title} (${Date.now() - s}ms)`); if (list.length) found.push({ seed, list }); } catch (e) { o(`FAILED ${seed.title}: ${e.message}`); } });
+  o(''); L.tally(found, { not: new Set(seeds.map(L.keyOf)) }).slice(0, 25).forEach((c) => o(`${c.sum.toFixed(1)}  ${c.title}, ${c.artist}  (${c.from.map((f) => f.seed.title).join(', ')})`)); o(`Finished in ${Date.now() - t}ms`);
+};
+</script></html>

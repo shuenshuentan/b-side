@@ -27,6 +27,9 @@ const two = L.moodOf([...P(15, 0.15, 0.2), ...P(15, 0.85, 0.8)]); assert.ok(L.ju
 assert.ok(L.judge(F(0.2, 0.3), quiet, [{ s: 0, v: F(0.2, 0.3) }]).fit < L.judge(F(0.2, 0.3), quiet).fit, 'moves away from a skipped song');
 assert.ok(L.gap(F(0.2, 0.3, 80), F(0.2, 0.3, 160)) < 0.01, 'double time is the same beat'); assert.equal(L.moodOf([]), null);
 assert.ok(L.odd('Song - Live at Home') && L.odd('Song (Sped Up)') && !L.odd('Live Forever') && !L.odd('Alive'));
+const pair = L.tally([{ seed: songs[0], list: [{ title: 'Top', artist: 'M', score: 100 }, { title: 'Both', artist: 'N', score: 80 }] }, { seed: songs[3], list: [{ title: 'Both', artist: 'N', score: 9 }, { title: 'Known', artist: 'K', score: 5 }] }], { known: new Set(['k']) });
+assert.equal(pair[0].title, 'Both', 'two of yours agreeing beat one'); assert.equal(pair.length, 2);
+const R = (name, a) => ({ name, uri: 'u', artists: [{ name: a }] }); assert.equal(L.pickMatch([R('One', 'Karaoke Stars'), R('One - Live at Home', 'P'), R('One', 'P')], S('One', 'P')).name, 'One'); assert.equal(L.pickMatch([R('Other', 'P')], S('One', 'P')), null);
 assert.equal(L.toSong({ type: 'episode', name: 'x', artists: [{ name: 'y' }] }), null); assert.equal(L.toSong(null), null);
 // what a song is about (these words are made up for the test)
 const say = (x) => about((x + '\n').repeat(6)), glad = say('I love you and I want to hold you, my darling, stay with me tonight'), sad = say('You left me crying, goodbye, I miss you, I used to love you'), road = say('Driving down the road with the radio on and the city lights going by');

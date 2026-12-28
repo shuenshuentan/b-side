@@ -1,5 +1,5 @@
-// Talks to Spotify (your playlists), Deezer (which artists are alike) and ReccoBeats (how songs feel) and LRCLIB (their words).
-import { plain, bare, feel, keyOf } from './logic.js';
+// Talks to Spotify (your playlists), Deezer (which artists are alike), ListenBrainz (which songs are played together) and ReccoBeats (how songs feel) and LRCLIB (their words).
+import { plain, bare, feel, keyOf, odd, pickMatch } from './logic.js';
 import { about } from './words.js';
 import { CLIENT_ID } from './config.js';
 const KEY = 'b-side-v1';
@@ -69,6 +69,7 @@ export const topArtists = (range) => sp(`/me/top/artists?limit=50&time_range=${r
 export const liked = async () => (await pages('/me/tracks', 50, 300)).map((e) => e && (e.track || e.item));
 // An artist's songs, 10 at a time because that's the most Spotify gives. Only exact name matches, since search is loose.
 export const songsBy = async (name, page) => ((await sp('/search?' + new URLSearchParams({ q: `artist:"${name.replace(/"/g, '')}"`, type: 'track', limit: 10, offset: page * 10 }))).tracks?.items || []).filter((t) => t?.artists?.some((a) => plain(a.name) === plain(name)));
+export const find = async (c) => { const q = (x) => x.replace(/"/g, ''); return pickMatch((await sp('/search?' + new URLSearchParams({ q: `track:"${q(c.title)}" artist:"${q(c.artist)}"`, type: 'track', limit: 5 }))).tracks?.items || [], c); };
 export const add = (to, uri) => to === 'liked' ? sp('/me/library?uris=' + encodeURIComponent(uri), { method: 'PUT' }) : sp(`/playlists/${to}/items`, { method: 'POST', body: JSON.stringify({ uris: [uri] }) });
 export const remove = (to, uri) => to === 'liked' ? sp('/me/library?uris=' + encodeURIComponent(uri), { method: 'DELETE' }) : sp(`/playlists/${to}/items`, { method: 'DELETE', body: JSON.stringify({ items: [{ uri }] }) });
 
@@ -106,6 +107,14 @@ export const artistId = (s) => keep('a' + plain(s.artist), async () => {
   return ((await dz('/search/artist', { q: s.artist, limit: 10 })).data || []).filter((x) => plain(x.name) === a).sort((x, y) => (y.nb_fan || 0) - (x.nb_fan || 0))[0]?.id;
 });
 export const alike = (id) => keep('r' + id, async () => ((await dz(`/artist/${id}/related`, { limit: 20 })).data || []).map((a) => ({ id: a.id, name: a.name })));
+
+/* ---- ListenBrainz: which songs people play in one sitting. No key. Strong for English-language music, thin for Chinese, so Deezer stays beside it. ---- */
+const LAB = 'https://labs.api.listenbrainz.org/', HOW = 'session_based_days_9000_session_300_contribution_5_threshold_15_limit_50_skip_30';
+const lab = async (path, args) => { const r = await fetch(`${LAB}${path}/json?${new URLSearchParams(args)}`, { signal: AbortSignal.timeout(9000) }); if (!r.ok) throw new Oops('ListenBrainz is not answering.', 'lab'); return r.json(); };
+export const together = (s) => keep('s' + keyOf(s), async () => {
+  const a = plain(s.artist), t = bare(s.title), hit = (await lab('recording-search', { query: `${s.artist} ${t}` })).find((x) => bare(x.recording_name) === t && !odd(x.recording_name) && plain(x.artist_credit_name).includes(a));
+  return hit ? (await lab('similar-recordings', { recording_mbids: hit.recording_mbid, algorithm: HOW })).slice(0, 25).map((x) => ({ title: x.recording_name, artist: x.artist_credit_name.replace(/ (feat\.|ft\.|featuring) .*$/i, ''), score: x.score })) : [];
+});
 
 /* ---- ReccoBeats: energy, brightness, tempo and so on for a song. No key. Its own recommendations are random hits, so they aren't used. ---- */
 const felt = new Map(); // Spotify id or ISRC to numbers, or null if it doesn't know the song
