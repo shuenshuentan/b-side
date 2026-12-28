@@ -24,36 +24,23 @@ export function pickSeeds(songs, n, used = new Set(), rand = Math.random) {
   return out;
 }
 
-// `found` is [{ seed, list: [{ title, artist, match }] }]. A song that several of your artists point to beats one that a single song points to.
-export function gather(found) {
-  const all = new Map();
-  for (const { seed, list } of found) for (const c of list) {
-    const k = keyOf(c); if (k.startsWith('|') || k.endsWith('|')) continue;
-    const e = all.get(k) || { title: c.title, artist: c.artist, key: k, score: 0, from: [] };
-    if (e.from.some((f) => keyOf(f.seed) === keyOf(seed))) continue;
-    e.score += 0.3 + c.match; e.from.push({ seed, match: c.match }); all.set(k, e);
-  }
-  for (const e of all.values()) e.from.sort((a, b) => b.match - a.match);
-  return [...all.values()];
-}
-
 // Similar artists, each with which of yours led to them. `near` is a Map that grows with every round.
 export function addNear(near, seed, list) {
   list.forEach((a, i) => { const e = near.get(a.id) || { ...a, from: [] }; if (!e.from.some((f) => plain(f.seed.artist) === plain(seed.artist))) e.from.push({ seed, match: 1 - i / 30 }); near.set(a.id, e); });
 }
 // The artists that the most of yours have in common come first. That is what keeps to the mood of a mixed playlist.
 export const nearest = (near, n, { asked = new Set(), known = new Set(), taste = {} } = {}) => [...near.values()].filter((e) => !asked.has(e.id) && !known.has(plain(e.name)))
-  .map((e) => ({ e, p: e.from.reduce((t, f) => t + 0.3 + f.match, 0) * 0.8 ** Math.max(-3, Math.min(6, -(taste[plain(e.name)] || 0))) })).sort((a, b) => b.p - a.p).slice(0, n).map((x) => x.e);
+  .map((e) => ({ e, p: e.from.reduce((t, f) => t + 0.3 + f.match, 0) * 0.9 ** Math.max(-3, Math.min(6, -(taste[plain(e.name)] || 0))) })).sort((a, b) => b.p - a.p).slice(0, n).map((x) => x.e);
 
 // Best first, with artists spread out. `not` holds songs already there or skipped, `known` holds artists to leave out.
-export function rank(cands, { not = new Set(), known = new Set(), taste = {}, max = 3 } = {}) {
+export function rank(cands, { not = new Set(), known = new Set(), taste = {}, max = 3, shown = [] } = {}) {
   const left = cands.filter((c) => !not.has(c.key) && !known.has(plain(c.artist))).map((c) => {
     const a = plain(c.artist);
-    return { ...c, points: c.score * 0.8 ** Math.max(-3, Math.min(6, -(taste[a] || 0))) };
+    return { ...c, points: c.score * 0.9 ** Math.max(-3, Math.min(6, -(taste[a] || 0))) };
   }).sort((x, y) => y.points - x.points);
-  const out = [], count = {};
+  const out = [], count = {}; for (const a of shown) count[a] = (count[a] || 0) + 1; // `shown`: artists that already came up, in order
   while (left.length) {
-    const near = out.slice(-4).map((o) => plain(o.artist));
+    const near = [...shown, ...out.map((o) => plain(o.artist))].slice(-4);
     let i = left.findIndex((c) => !near.includes(plain(c.artist))); if (i < 0) i = 0;
     const [c] = left.splice(i, 1), a = plain(c.artist);
     if ((count[a] = (count[a] || 0) + 1) <= max) out.push(c);
@@ -61,16 +48,32 @@ export function rank(cands, { not = new Set(), known = new Set(), taste = {}, ma
   return out;
 }
 
+/* ---- mood: how a song sounds, as numbers where 1 is a clear difference ---- */
+export const feel = (f) => [f.energy / 0.2 * 1.3, f.valence / 0.24 * 1.1, f.acousticness / 0.32 * 0.8, f.danceability / 0.16 * 0.8, f.loudness / 4 * 0.5, f.instrumentalness / 0.35 * 0.5, Math.min(f.speechiness, 0.5) / 0.12 * 0.4, Math.log2(f.tempo || 110)];
+export function gap(a, b) {
+  let t = 0; for (let i = 0; i < 7; i++) t += (a[i] - b[i]) ** 2;
+  const d = Math.abs(a[7] - b[7]), beat = Math.min(d, Math.abs(1 - d)); // twice as fast often is the same beat, counted differently
+  return Math.sqrt(t + beat * beat);
+}
+const closest = (v, list, k) => list.map((x) => ({ x, d: gap(v, x.v) })).sort((a, b) => a.d - b.d).slice(0, k);
+const mean = (l) => l.reduce((t, o) => t + o.d, 0) / l.length;
+// A playlist can hold more than one mood, so a song is compared with the few it is closest to, never with an average.
+// How alike the playlist's own songs are decides how strict to be.
+export function moodOf(list) {
+  if (list.length < 3) return list.length ? { list, k: 1, mid: 1, limit: 1.6 } : null;
+  const k = Math.max(2, Math.min(8, Math.round(list.length * 0.15))), own = list.map((x) => mean(closest(x.v, list.filter((y) => y !== x), k))).sort((a, b) => a - b), at = (q) => own[Math.floor((own.length - 1) * q)];
+  return { list, k, mid: Math.max(0.7, Math.min(1.5, at(0.5))), limit: Math.max(1, Math.min(2.2, at(0.8) * 1.05)) };
+}
+export function judge(v, mood, no = []) {
+  const near = closest(v, mood.list, mood.k), d = mean(near), off = no.length ? closest(v, no, 1)[0].d : 9;
+  return { d, ok: d <= mood.limit, fit: Math.exp(-((d / mood.mid) ** 2) / 2) * (1 - 0.6 * Math.exp(-((off / 0.8) ** 2))), like: [...new Set(near.map((n) => n.x.s.title))].slice(0, 2) };
+}
+// Other versions of a song, which rarely are what anyone wants.
+export const odd = (t) => /\b(karaoke|sped up|slowed|nightcore|remix|commentary|instrumental|8d|cover|tribute|live (at|from|in|on)|(- |\()live|demo|acapella|a cappella|interlude|skit)\b/i.test(t);
+
 export function because(c, deck) {
+  if (c.like?.length) return `Feels like ${c.like.join(' and ')}`;
   const names = [...new Map(c.from.map((f) => [plain(f.seed.artist), f.seed.artist])).values()], n = names.length;
-  if (names.some((a) => plain(a) === plain(c.artist))) return `More from ${c.artist}`;
   return `Similar to ${n > 2 ? `${names[0]} and ${n - 1} more ${deck === 'new' ? 'you play' : 'in here'}` : names.join(' and ')}`;
 }
-// Spotify's search can return covers and karaoke, so the title and the artist both have to agree.
-export function pickMatch(results, want) {
-  const t = bare(want.title), a = plain(want.artist);
-  const same = (r) => r.artists.some((x) => { const n = plain(x.name); return n === a || (n.length > 3 && ` ${a} `.includes(` ${n} `)) || (a.length > 3 && ` ${n} `.includes(` ${a} `)); });
-  const ok = results.filter((r) => r && r.uri && same(r) && bare(r.name) === t);
-  return ok.find((r) => plain(r.name) === plain(want.title)) || ok[0] || null;
-}
-export const toSong = (t) => t && t.name && t.artists?.[0]?.name && (t.type || 'track') === 'track' ? { title: t.name, artist: t.artists[0].name, uri: t.uri, artists: t.artists.map((a) => a.name) } : null;
+export const toSong = (t) => t && t.name && t.artists?.[0]?.name && (t.type || 'track') === 'track' ? { title: t.name, artist: t.artists[0].name, uri: t.uri, artists: t.artists.map((a) => a.name), id: t.id, isrc: t.external_ids?.isrc } : null;

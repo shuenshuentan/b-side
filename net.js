@@ -1,5 +1,5 @@
-// Talks to Spotify (your playlists) and Deezer (which artists are alike).
-import { plain, bare } from './logic.js';
+// Talks to Spotify (your playlists), Deezer (which artists are alike) and ReccoBeats (how songs feel).
+import { plain, bare, feel } from './logic.js';
 import { CLIENT_ID } from './config.js';
 const KEY = 'b-side-v1';
 const fresh = () => ({ cid: '', key: '', tok: null, skip: {}, taste: {}, only: {}, to: null });
@@ -65,12 +65,8 @@ export const playlistSongs = async (id) => (await pages(`/playlists/${id}/items`
 export const topSongs = (range) => sp(`/me/top/tracks?limit=50&time_range=${range}`).then((j) => j.items || []);
 export const topArtists = (range) => sp(`/me/top/artists?limit=50&time_range=${range}`).then((j) => j.items || []);
 export const liked = async () => (await pages('/me/tracks', 50, 300)).map((e) => e && (e.track || e.item));
-export const find = async (song) => {
-  const q = (s) => sp('/search?' + new URLSearchParams({ q: s, type: 'track', limit: 10 })).then((j) => j.tracks?.items || []);
-  const clean = (s) => s.replace(/["]/g, '');
-  const a = await q(`track:"${clean(song.title)}" artist:"${clean(song.artist)}"`);
-  return a.length ? a : q(`${song.title} ${song.artist}`);
-};
+// An artist's songs, 10 at a time because that's the most Spotify gives. Only exact name matches, since search is loose.
+export const songsBy = async (name, page) => ((await sp('/search?' + new URLSearchParams({ q: `artist:"${name.replace(/"/g, '')}"`, type: 'track', limit: 10, offset: page * 10 }))).tracks?.items || []).filter((t) => t?.artists?.some((a) => plain(a.name) === plain(name)));
 export const add = (to, uri) => to === 'liked' ? sp('/me/library?uris=' + encodeURIComponent(uri), { method: 'PUT' }) : sp(`/playlists/${to}/items`, { method: 'POST', body: JSON.stringify({ uris: [uri] }) });
 export const remove = (to, uri) => to === 'liked' ? sp('/me/library?uris=' + encodeURIComponent(uri), { method: 'DELETE' }) : sp(`/playlists/${to}/items`, { method: 'DELETE', body: JSON.stringify({ items: [{ uri }] }) });
 
@@ -84,7 +80,7 @@ const frame = () => pen ||= new Promise((ok) => {
   f.srcdoc = PEN; document.body.append(f);
 });
 let slot = 0; // Deezer allows 50 questions in 5 seconds
-async function dz(path, args = {}, tries = 0) {
+export async function dz(path, args = {}, tries = 0) {
   const f = await frame(), t = Math.max(Date.now(), slot); slot = t + 115; await wait(t - Date.now());
   const n = ++count, url = `https://api.deezer.com${path}?${new URLSearchParams({ ...args })}`;
   const j = await new Promise((ok) => { asks.set(n, ok); setTimeout(() => { asks.delete(n); ok(null); }, 12000); f.contentWindow.postMessage({ n, url }, '*'); });
@@ -100,10 +96,24 @@ export const artistId = (s) => keep('a' + plain(s.artist), async () => {
   if (hit) return hit.artist.id;
   return ((await dz('/search/artist', { q: s.artist, limit: 10 })).data || []).filter((x) => plain(x.name) === a).sort((x, y) => (y.nb_fan || 0) - (x.nb_fan || 0))[0]?.id;
 });
-const songs = (j) => (j.data || []).filter((t) => t.artist?.name).map((t) => ({ title: t.title, artist: t.artist.name }));
 export const alike = (id) => keep('r' + id, async () => ((await dz(`/artist/${id}/related`, { limit: 20 })).data || []).map((a) => ({ id: a.id, name: a.name })));
-export const mix = async (id) => songs(await dz(`/artist/${id}/radio`, { limit: 25 }));
-export const best = (id) => keep('t' + id, async () => songs(await dz(`/artist/${id}/top`, { limit: 10 })));
+
+/* ---- ReccoBeats: energy, brightness, tempo and so on for a song. No key. Its own recommendations are random hits, so they aren't used. ---- */
+const felt = new Map(); // Spotify id or ISRC to numbers, or null if it doesn't know the song
+async function ask(ids) {
+  for (let i = 0; i < 3; i++) {
+    const r = await fetch('https://api.reccobeats.com/v1/audio-features?ids=' + ids.join(',')).catch(() => null);
+    if (r?.ok) { for (const f of (await r.json()).content || []) { const v = feel(f); if (v.some((x) => !Number.isFinite(x))) continue; felt.set(f.href?.split('/').pop(), v); if (f.isrc) felt.set(f.isrc, v); } for (const x of ids) if (!felt.has(x)) felt.set(x, null); return; }
+    if (r && r.status !== 429 && r.status < 500) return;
+    await wait(r?.status === 429 ? Math.min(8, +r.headers.get('Retry-After') || 3) * 1000 : 800);
+  }
+}
+const inForties = async (ids) => { const l = [...new Set(ids)].filter((x) => x && !felt.has(x)), parts = []; while (l.length) parts.push(l.splice(0, 40)); await each(parts, ask, 3); };
+export async function moods(songs) { // the same recording often has several Spotify ids, so what's missed is looked up by its ISRC
+  await inForties(songs.map((s) => s.id)); await inForties(songs.filter((s) => !felt.get(s.id)).map((s) => s.isrc));
+  return songs.map((s) => felt.get(s.id) || felt.get(s.isrc) || null);
+}
+
 // Several at a time. One missing answer doesn't matter; all of them failing does.
 export async function each(items, fn, n = 8) {
   const todo = [...items]; let ok = 0, bad = null;

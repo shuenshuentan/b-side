@@ -1,6 +1,6 @@
 import * as L from './logic.js';
 import * as N from './net.js';
-const VERSION = 2, { st, save } = N, $ = (q, r = document) => r.querySelector(q), app = $('#app');
+const VERSION = 3, { st, save } = N, $ = (q, r = document) => r.querySelector(q), app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const icon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const I = { back: icon('M15 4 7 12l8 8'), dots: icon('M4 7h16M4 17h16') };
@@ -84,37 +84,37 @@ async function songsFor(d) {
   d.songs = [...new Map((top.length >= 10 ? top : [...top, ...kept]).map((s) => [L.keyOf(s), s])).values()];
   d.has = new Set([...top, ...kept].map(L.keyOf)); d.known = new Set([...[...top, ...kept].flatMap((s) => s.artists), ...[...ar, ...br].map((x) => x.name)].map(L.plain));
 }
-// One round: pick songs to start from, find the artists they have in common, then take those artists' best songs.
+// One round: pick songs to start from, find the artists they have in common, then keep only those artists' songs that sound like songs already here.
 async function round(d) {
   if (!d.songs) await songsFor(d);
   if (!d.songs.length) { d.end = d.id === 'new' ? 'Play some music on Spotify first, so there’s something to go on' : 'Put a song or two in here first'; d.dry = true; return; }
   let seeds = L.pickSeeds(d.songs, 14, d.used); if (!seeds.length) { d.used.clear(); seeds = L.pickSeeds(d.songs, 14); }
   seeds.forEach((s) => d.used.add(L.keyOf(s))); seeds = [...new Map(seeds.map((s) => [L.plain(s.artist), s])).values()];
-  const near = d.near ||= new Map(), asked = d.asked ||= new Set(), found = [], taste = st.taste;
+  const near = d.near ||= new Map(), asked = d.asked ||= new Set(), taste = st.taste;
   const not = new Set([...d.has, ...d.seen, ...(st.skip[d.id] || [])]), known = d.id === 'new' || st.only[d.id] ? d.known : new Set();
-  await N.each(seeds, async (seed) => {
-    const id = await N.artistId(seed); if (!id) return;
-    const [close, mix] = await Promise.all([N.alike(id), N.mix(id)]);
-    L.addNear(near, seed, close); found.push({ seed, list: mix.map((s) => ({ ...s, match: 0.3 })) });
-  });
-  await N.each(L.nearest(near, 16, { asked, known, taste }), async (a) => {
-    asked.add(a.id); const list = await N.best(a.id);
-    for (const f of a.from) found.push({ seed: f.seed, list: list.map((s, i) => ({ ...s, match: f.match * (1 - i * 0.04) })) });
-  });
-  d.queue = L.rank(L.gather(found), { not, known, taste, max: d.id === 'new' ? 1 : 2 }).slice(0, 30); d.rounds++;
+  const [own] = await Promise.all([d.mood ? null : N.moods(d.songs = L.shuffle(d.songs)).catch(() => []), N.each(seeds, async (seed) => { const id = await N.artistId(seed); if (id) L.addNear(near, seed, await N.alike(id)); })]);
+  if (own) { d.feels = d.songs.map((s, i) => ({ s, v: own[i] })).filter((x) => x.v); d.mood = L.moodOf(d.feels); }
+  const cands = new Map(), who = L.nearest(near, 16, { asked, known, taste }); who.forEach((a) => asked.add(a.id));
+  const close = (a) => a.from.reduce((t, f) => t + 0.3 + f.match, 0), top = Math.max(1, ...who.map(close));
+  await N.each(who.flatMap((a) => [[a, 0], [a, 1]]), async ([a, page]) => {
+    for (const t of await N.songsBy(a.name, page)) { const s = L.toSong(t); if (!s || L.odd(t.name)) continue; const key = L.keyOf({ artist: a.name, title: s.title }); if (!cands.has(key) && !s.artists.some((x) => not.has(L.keyOf({ artist: x, title: s.title })))) cands.set(key, { ...s, name: s.title, artist: a.name, key, from: a.from, near: 0.5 + close(a) / top }); }
+  }, 5);
+  let list = [...cands.values()];
+  if (d.mood) { const v = await N.moods(list); list = list.map((c, i) => ({ ...c, v: v[i] })).filter((c) => c.v); }
+  d.pool = [...(d.pool || []), ...list]; d.rounds++; sift(d);
+}
+// Puts everything found so far in order. Runs again after every Skip and Add, so the next songs move away from or towards that one.
+function sift(d) {
+  const no = d.no || [], left = d.pool.filter((c) => !d.seen.has(c.key)).map((c) => { if (!d.mood || !c.v) return { ...c, score: c.near }; const j = L.judge(c.v, d.mood, no); return j.ok ? { ...c, like: j.like, score: j.fit * c.near } : null; }).filter(Boolean);
+  d.queue = L.rank(left, { taste: st.taste, max: d.id === 'new' ? 2 : 3, shown: d.shown ||= [] });
 }
 // Keeps two songs ready behind the one showing.
 async function more(d) {
   if (d.busy) return; d.busy = true; d.end = ''; let empty = 0; const live = () => deck === d;
   try {
     while (live() && !d.dry && d.ready.length < (d.now ? 2 : 1)) {
-      if (!d.queue.length) { if (empty++ > 2) { d.end = 'That’s all I can find for now'; break; } const mode = !!st.only[d.id]; await round(d); if (mode !== !!st.only[d.id]) { d.queue = []; empty = 0; } continue; }
-      const c = d.queue.shift(); if (d.seen.has(c.key)) continue; d.seen.add(c.key);
-      const hit = L.pickMatch(await N.find(c), c); if (!hit) continue;
-      const artists = hit.artists.map((a) => a.name);
-      if (artists.some((a) => d.has.has(L.keyOf({ artist: a, title: hit.name })))) continue;
-      empty = 0;
-      d.ready.push({ ...c, id: hit.id, uri: hit.uri, name: hit.name, artists });
+      if (!d.queue.length) { if (empty++ > 3) { d.end = 'That’s all I can find for now'; break; } const mode = !!st.only[d.id]; await round(d); if (mode !== !!st.only[d.id]) { d.queue = []; empty = 0; } continue; }
+      const c = d.queue.shift(); if (d.seen.has(c.key)) continue; d.seen.add(c.key); empty = 0; d.shown.push(L.plain(c.artist)); d.ready.push(c);
       if (!d.now) { d.now = d.ready.shift(); if (live()) drawSong(); }
     }
   } catch (e) { if (!e.kind) console.error(e); if (live() && e.kind === 'in') { d.busy = false; return setup(e.message); } d.end = e.kind ? e.message : 'Something went wrong'; }
@@ -130,6 +130,8 @@ function choose(yes) {
     put.then(() => { const p = (mine || []).find((q) => q.id === to); if (p) p.n++; say(to === 'liked' ? 'Saved to Liked Songs' : `Added to ${names()[to] || 'your playlist'}`, ['Undo', () => N.remove(to, s.uri).then(() => { if (p) p.n--; d.has.delete(s.key); lean(s, -1); save(); say('Taken out again'); }, (e) => say(e.message))]); },
       (e) => { d.has.delete(s.key); d.seen.delete(s.key); lean(s, -1); save(); say(e.message); if (deck === d) d.ready.push(s); if (deck === d && !d.now) next(); });
   } else { lean(s, -1); (st.skip[d.id] ||= []).push(s.key); st.skip[d.id] = st.skip[d.id].slice(-1500); save(); }
+  if (s.v && d.mood) { if (yes) { d.feels.push({ s: { ...s, title: s.name }, v: s.v }); d.mood = L.moodOf(d.feels); } else (d.no ||= []).push({ s, v: s.v }); }
+  if (d.pool) sift(d);
   if (deck === d) next();
 }
 
@@ -139,11 +141,11 @@ const settings = () => sheet(`<h2>Settings</h2>
   ${st.tok ? '<button data-do="out">Disconnect Spotify<small>Your playlists stay as they are</small></button>' : ''}
   <button data-do="forget">Bring back skipped songs<small>${Object.values(st.skip).reduce((n, a) => n + a.length, 0)} skipped so far</small></button>
   <button data-do="cid0">Change the Spotify Client ID</button>
-  <p>Matches come from <a href="https://www.deezer.com" target="_blank" rel="noopener">Deezer</a>, songs from Spotify. Version ${VERSION}</p><button data-do="close">Close</button>`);
+  <p>Matches come from <a href="https://www.deezer.com" target="_blank" rel="noopener">Deezer</a> and <a href="https://reccobeats.com" target="_blank" rel="noopener">ReccoBeats</a>, songs from Spotify. Version ${VERSION}</p><button data-do="close">Close</button>`);
 const acts = {
   copy: (b) => navigator.clipboard.writeText(N.home()).then(() => { $('i', b).textContent = 'Copied'; }, () => say('Press and hold the address to copy it')),
   in: () => N.signIn(), settings, close: () => $('#sheet').close(), home: () => history.back(), skip: () => choose(false), add: () => choose(true), more: () => { deck.dry = false; if (deck.songs && !deck.songs.length) deck.songs = null; deck.end = ''; drawSong(); more(deck); },
-  only: () => { st.only[deck.id] = !st.only[deck.id]; save(); for (const s of [...deck.ready, ...(deck.now ? [deck.now] : [])]) deck.seen.delete(s.key); Object.assign(deck, { queue: [], ready: [], now: null, end: '' }); const d = deck = { ...deck, busy: false, seen: new Set(deck.seen), used: new Set(), near: null, asked: null }; drawDeck(); more(d); },
+  only: () => { st.only[deck.id] = !st.only[deck.id]; save(); for (const s of [...deck.ready, ...(deck.now ? [deck.now] : [])]) deck.seen.delete(s.key); Object.assign(deck, { queue: [], ready: [], now: null, end: '' }); const d = deck = { ...deck, busy: false, seen: new Set(deck.seen), used: new Set(), near: null, asked: null, pool: [], shown: [] }; drawDeck(); more(d); },
   to: () => sheet(`<h2>Save new finds to</h2><button data-to="liked">Liked Songs</button>${mine.map((p) => `<button data-to="${esc(p.id)}">${esc(p.name)}</button>`).join('')}`),
   forget: () => { st.skip = {}; st.taste = {}; save(); $('#sheet').close(); say('Skipped songs can come up again'); },
   out: () => { st.tok = null; save(); mine = null; $('#sheet').close(); setup(); },

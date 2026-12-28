@@ -6,11 +6,19 @@ import * as L from '../logic.js'; import * as N from '../net.js';
 document.querySelector('button').onclick = async () => {
   const ol = document.querySelector('ol'), note = document.querySelector('#note'), t = Date.now(); ol.innerHTML = ''; note.textContent = 'Looking';
   try {
-    const seeds = document.querySelector('textarea').value.split('\n').map((l) => l.split(' - ')).filter((x) => x[1]).map(([a, b]) => ({ artist: a.trim(), title: b.trim() })), near = new Map(), found = [];
-    await N.each(seeds, async (seed) => { const id = await N.artistId(seed); if (!id) return; const [c, m] = await Promise.all([N.alike(id), N.mix(id)]); L.addNear(near, seed, c); found.push({ seed, list: m.map((s) => ({ ...s, match: 0.3 })) }); });
-    await N.each(L.nearest(near, 16), async (a) => { const list = await N.best(a.id); for (const f of a.from) found.push({ seed: f.seed, list: list.map((s, i) => ({ ...s, match: f.match * (1 - i * 0.04) })) }); });
-    for (const c of L.rank(L.gather(found), { not: new Set(seeds.map(L.keyOf)), max: 2 }).slice(0, 20)) { const li = document.createElement('li'); li.textContent = `${c.title}, ${c.artist}. ${L.because(c)}`; ol.append(li); }
-    note.textContent = `Done in ${((Date.now() - t) / 1000).toFixed(1)} seconds`;
+    // Spotify needs a sign-in, so here the songs come from Deezer and are matched to their mood by ISRC. The app takes them from Spotify.
+    const all = document.querySelector('textarea').value.split('\n').map((l) => l.split(' - ')).filter((x) => x[1]).map(([a, b]) => ({ artist: a.trim(), title: b.trim() })), near = new Map();
+    await N.each(all, async (s) => { const t = (await N.dz('/search', { q: `artist:"${s.artist}" track:"${s.title}"`, limit: 1 })).data?.[0]; if (t) s.isrc = (await N.dz('/track/' + t.id)).isrc; const id = await N.artistId(s); if (id) L.addNear(near, s, await N.alike(id)); });
+    const v = await N.moods(all), mood = L.moodOf(all.map((s, i) => ({ s, v: v[i] })).filter((x) => x.v)), who = L.nearest(near, 12), c = [];
+    note.textContent = `Mood known for ${mood?.list.length} of ${all.length}. Checking songs`;
+    const close = (a) => a.from.reduce((t, f) => t + 0.3 + f.match, 0), top = Math.max(...who.map(close));
+    await N.each(who, async (a) => { for (const t of (await N.dz(`/artist/${a.id}/top`, { limit: 10 })).data || []) if (!L.odd(t.title)) c.push({ title: t.title, artist: a.name, from: a.from, key: L.keyOf({ title: t.title, artist: a.name }), id: null, dz: t.id, isrc: t.isrc, near: 0.5 + close(a) / top }); });
+    await N.each(c, async (x) => { x.isrc ||= (await N.dz('/track/' + x.dz)).isrc; });
+    const cv = await N.moods(c), out = [], ok = []; c.forEach((x, i) => { if (!cv[i]) return; const g = L.judge(cv[i], mood); (g.ok ? ok : out).push({ ...x, d: g.d, like: g.like, score: g.fit * x.near }); });
+    const line = (x, tag) => { const li = document.createElement('li'); li.textContent = `${tag}${x.title}, ${x.artist}. ${L.because(x)} (${x.d.toFixed(2)})`; ol.append(li); };
+    L.rank(ok, { not: new Set(all.map(L.keyOf)), max: 3 }).slice(0, 20).forEach((x) => line(x, '')); out.sort((a, b) => b.d - a.d).slice(0, 8).forEach((x) => line(x, 'DROPPED '));
+    note.dataset.x = `${ok.length} fit, ${out.length} dropped, ${c.length - ok.length - out.length} unknown, limit ${mood.limit.toFixed(2)}. `;
+    note.textContent = note.dataset.x + `Done in ${((Date.now() - t) / 1000).toFixed(1)} seconds`;
   } catch (e) { note.textContent = e.message; }
 };
 </script></html>
