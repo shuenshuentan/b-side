@@ -37,8 +37,12 @@ const say = (x) => about((x + '\n').repeat(6)), glad = say('I love you and I wan
 assert.ok(isLove(glad) && !isLove(sad) && isLove(sad, true) && !isLove(road) && !isLove(road, true)); assert.ok(isLove(say('我愛你永遠陪你牽手看著你的眼睛溫柔地吻你')) && !isLove(say('分手以後我的眼淚和寂寞你離開再見愛'))); assert.ok(isLove(say('te quiero mi amor contigo siempre, un beso y mi corazón')));
 assert.equal(about('oh yeah'), null); assert.ok(named('Love songs') && named('情歌') && named('❤️') && !named('Gym') && !named('Glover'));
 const v = (f, re) => readFileSync(new URL('../' + f, import.meta.url), 'utf8').match(re)[1]; assert.equal(v('sw.js', /bside-v(\d+)/), v('app.js', /VERSION = (\d+)/), 'same version in both files');
-assert.ok(L.close({ from: [{ match: 1, n: 4 }] }) > L.close({ from: [{ match: 1, n: 1 }] }));
+assert.ok(L.close({ from: [{ seed: songs[0], match: 1, n: 4 }] }) > L.close({ from: [{ seed: songs[0], match: 1, n: 1 }] }));
 const mix = L.rank(['M', 'N', 'A', 'B', 'C', 'D', 'E', 'F'].map((a, i) => ({ title: 't', artist: a, key: a, score: 9 - i, from: [] })), { own: new Set(['m', 'n']) }).map((x) => x.artist); assert.deepEqual(mix.slice(0, 5), ['M', 'A', 'B', 'C', 'N'], 'one in four from artists already there');
 assert.equal(L.guessFit([]), 0.4); assert.equal(L.guessFit([{ ok: false }, { ok: false }]), 0, 'its other songs are far off'); assert.ok(L.guessFit([{ ok: true, fit: 1 }]) > 0.4);
 assert.ok(isLove({ love: 1.4, loss: 0.5 }) && !isLove({ love: 1.4, loss: 0.5 }, false, 2.3) && !isLove({ love: 1.1, loss: 0 }) && !isLove({ love: 3, loss: 3 }));
+// skips and adds
+const les = L.lessons([{ t: 's', a: 'Q', y: 0, v: F(0.2, 0.3), w: ['X'] }, { t: 'u', a: 'R', y: 1, v: null, w: ['Y', 'Z'] }], { q: -1 }); assert.equal(les.taste.q, -2); assert.equal(les.lead.x, -1); assert.equal(les.lead.y, 0.5); assert.equal(les.no.length, 1);
+const two2 = new Map(); L.addNear(two2, S('a', 'X'), [{ id: 1, name: 'FromX' }]); L.addNear(two2, S('d', 'Y'), [{ id: 2, name: 'FromY' }]); assert.equal(L.nearest(two2, 1, { lead: les.lead })[0].name, 'FromY', 'an artist that led to skips leads less');
+const nos = (n) => Array.from({ length: n }, () => ({ v: F(0.2, 0.3) })), fit = (n) => L.judge(F(0.2, 0.3), quiet, nos(n)).fit; assert.ok(fit(1) > fit(0) * 0.8 && fit(30) < fit(0) * 0.6, 'one skip says little, many say a lot'); assert.ok(L.judge(F(0.85, 0.8), two, nos(30)).fit > L.judge(F(0.85, 0.8), two).fit * 0.95, 'the other mood is left alone');
 console.log('ok');

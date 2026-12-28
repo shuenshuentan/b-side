@@ -30,9 +30,10 @@ export function addNear(near, seed, list) {
 }
 // The artists that the most of yours have in common come first. That is what keeps to the mood of a mixed playlist.
 // How close an artist is to the whole playlist. An artist with several songs in there counts for more.
-export const close = (e) => e.from.reduce((t, f) => t + (0.3 + f.match) * Math.sqrt(f.n || 1), 0);
-export const nearest = (near, n, { asked = new Set(), known = new Set(), taste = {} } = {}) => [...near.values()].filter((e) => !asked.has(e.id) && !known.has(plain(e.name)))
-  .map((e) => ({ e, p: close(e) * 0.9 ** Math.max(-3, Math.min(6, -(taste[plain(e.name)] || 0))) })).sort((a, b) => b.p - a.p).slice(0, n).map((x) => x.e);
+// `lead` says which of the playlist's artists led to songs that got added (above 0) or skipped (below 0).
+export const close = (e, lead = {}) => e.from.reduce((t, f) => t + (0.3 + f.match) * Math.sqrt(f.n || 1) * 0.85 ** Math.max(-3, Math.min(8, -(lead[plain(f.seed.artist)] || 0))), 0);
+export const nearest = (near, n, { asked = new Set(), known = new Set(), taste = {}, lead = {} } = {}) => [...near.values()].filter((e) => !asked.has(e.id) && !known.has(plain(e.name)))
+  .map((e) => ({ e, p: close(e, lead) * 0.9 ** Math.max(-3, Math.min(6, -(taste[plain(e.name)] || 0))) })).sort((a, b) => b.p - a.p).slice(0, n).map((x) => x.e);
 
 // Best first, with artists spread out. `not` holds songs already there or skipped, `known` holds artists to leave out.
 export function rank(cands, { not = new Set(), known = new Set(), taste = {}, max = 3, shown = [], own = new Set() } = {}) {
@@ -83,9 +84,16 @@ export function moodOf(list) {
   const k = Math.max(2, Math.min(8, Math.round(list.length * 0.15))), own = list.map((x) => mean(closest(x.v, list.filter((y) => y !== x), k))).sort((a, b) => a - b), at = (q) => own[Math.floor((own.length - 1) * q)];
   return { list, k, mid: Math.max(0.7, Math.min(1.5, at(0.5))), limit: Math.max(1, Math.min(2.2, at(0.8) * 1.05)) };
 }
+// What the skips and adds of one playlist teach. Each is { t: title, a: artist, y: 1 or 0, v: mood, w: the playlist's artists that led to it }.
+export function lessons(log = [], taste = {}) {
+  const lead = {}, t = { ...taste };
+  for (const x of log) { const n = x.y ? 1 : -1, a = plain(x.a); t[a] = (t[a] || 0) + n; for (const w of x.w || []) lead[plain(w)] = (lead[plain(w)] || 0) + n / x.w.length; }
+  return { lead, taste: t, no: log.filter((x) => !x.y && x.v).map((x) => ({ s: { title: x.t }, v: x.v })) };
+}
+// `no` holds skipped songs. One skip near many songs that belong says little; several skips in the same corner say a lot.
 export function judge(v, mood, no = []) {
-  const near = closest(v, mood.list, mood.k), d = mean(near), off = no.length ? closest(v, no, 1)[0].d : 9;
-  return { d, ok: d <= mood.limit, fit: Math.exp(-((d / mood.mid) ** 2) / 2) * (1 - 0.6 * Math.exp(-((off / 0.8) ** 2))), like: [...new Set(near.map((n) => n.x.s.title))].slice(0, 2) };
+  const near = closest(v, mood.list, mood.k), d = mean(near), pull = (l) => l.reduce((t, x) => t + Math.exp(-((gap(v, x.v) / 0.8) ** 2)), 0), away = no.length ? pull(no) : 0, bad = away && away / (away + pull(mood.list) + 0.3);
+  return { d, ok: d <= mood.limit, fit: Math.exp(-((d / mood.mid) ** 2) / 2) * (1 - 0.8 * bad), like: [...new Set(near.map((n) => n.x.s.title))].slice(0, 2) };
 }
 // Many small artists' songs have no numbers. Then the artist's other songs say something, and else it goes a little further back in the line.
 export function guessFit(others) {

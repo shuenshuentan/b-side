@@ -76,6 +76,7 @@ with sync_playwright() as p:
     w = [x for x in log if x[0] == 'POST']; assert w[0][1] == '/playlists/p0/items' and 'uris' in w[0][3]; shot(g, 'added')
     g.click('text=Undo'); g.wait_for_selector('text=Taken out'); w = [x for x in log if x[0] == 'DELETE']; assert '"items"' in w[0][3]
     two = title(g); g.click('[data-do=skip]'); g.wait_for_timeout(500); assert title(g) != two
+    log_ = lambda: g.evaluate("JSON.parse(localStorage['b-side-v1']).log.p0"); l = log_(); assert len(l) == 1 and l[0]['y'] == 0 and len(l[0]['v']) == 8 and 'w' in l[0], l
     seen = {one, two}
     for _ in range(60):
         if g.locator('.again').count(): break

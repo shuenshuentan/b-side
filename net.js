@@ -3,7 +3,7 @@ import { plain, bare, feel, keyOf, odd, pickMatch } from './logic.js';
 import { about } from './words.js';
 import { CLIENT_ID } from './config.js';
 const KEY = 'b-side-v1';
-const fresh = () => ({ cid: '', key: '', tok: null, skip: {}, taste: {}, only: {}, love: {}, say: {}, to: null });
+const fresh = () => ({ cid: '', key: '', tok: null, skip: {}, taste: {}, only: {}, love: {}, say: {}, log: {}, to: null });
 const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return d; } };
 export const st = load(KEY, fresh());
 export const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch {} };
