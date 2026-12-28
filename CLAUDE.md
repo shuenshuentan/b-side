@@ -11,3 +11,4 @@
 - Playlists about love must only get real love songs, no breakup songs unless the playlist is full of them (`words.js`). Words from LRCLIB are only counted: never show or store them. It allows about 12 requests quickly, then answers 429.
 - The owner found the wait when opening a playlist too long. The first round is small, a big one follows, the next songs are kept in `b-side-next`, and `ahead()` prepares the top playlists. If how songs are picked changes, bump `STAMP`.
 - ListenBrainz Labs (`together()` in `net.js`) gives songs played together, the part Last.fm used to give. No key. It knows little about Chinese songs, so Deezer stays beside it, and the app must keep working when it's down. `tools/together.html` tries it live.
+- An update can swap files while the page loads, which once gave a blank page. The small script in `index.html` loads again when that happens. Keep it.

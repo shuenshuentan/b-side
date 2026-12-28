@@ -96,6 +96,11 @@ with sync_playwright() as p:
     mode['nomood'] = mode['nolab'] = 1; g.reload(); g.wait_for_selector('.shelf'); g.click('text=Focus'); g.set_default_timeout(20000); ready(g); assert 'Similar to' in g.inner_text('.why'); mode.clear(); g.click('[aria-label=Back]'); g.wait_for_selector('.shelf')
     # a refused add puts the song back
     mode['deny'] = 1; g.click('text=Rainy commute'); ready(g); g.click('[data-do=add]'); g.wait_for_selector('text=Spotify said no'); mode.clear(); g.context.close()
+    # files of two versions mixed up by an update: it loads again by itself
+    g = page(); g.wait_for_selector('.shelf'); hit = []
+    def mixed(r):
+        hit.append(1); r.fulfill(content_type='text/javascript', body='export const plain = 1;') if len(hit) == 1 else r.continue_()
+    n = len(errs); g.route('**/logic.js', mixed); g.reload(); g.wait_for_selector('.shelf'); assert len(hit) == 2; del errs[n:]; g.context.close()
     # sizes: nothing sideways, nothing cut, buttons on screen
     for w, h in ((320, 548), (375, 647), (393, 759), (440, 860), (820, 1156), (1180, 796), (852, 372)):
         g = page(w, h); g.wait_for_selector('.shelf'); assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'), (w, h); shot(g, f'home-{w}'); g.click('text=Gym'); ready(g)

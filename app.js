@@ -1,7 +1,7 @@
 import * as L from './logic.js';
 import * as N from './net.js';
 import { isLove, named } from './words.js';
-const VERSION = 6, { st, save } = N, $ = (q, r = document) => r.querySelector(q), app = $('#app');
+const VERSION = 7, { st, save } = N, $ = (q, r = document) => r.querySelector(q), app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const icon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const I = { back: icon('M15 4 7 12l8 8'), dots: icon('M4 7h16M4 17h16') };

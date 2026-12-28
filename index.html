@@ -20,6 +20,14 @@
 <main id="app"></main>
 <dialog id="sheet"></dialog>
 <div id="say" role="status" aria-live="polite"></div>
+<script>
+// An update can land while the page is loading, and then old and new files don't fit together. If nothing shows because of that, load again, twice at most.
+(function () {
+  var again = function () { if (document.getElementById('app').children.length) return; try { var n = +sessionStorage.getItem('b-side-again') || 0; if (n > 1) return; sessionStorage.setItem('b-side-again', n + 1); } catch (e) { return; } location.reload(); };
+  addEventListener('error', function () { setTimeout(again, 400); }, true);
+  addEventListener('load', function () { setTimeout(again, 4000); setTimeout(function () { try { sessionStorage.removeItem('b-side-again'); } catch (e) {} }, 15000); });
+})();
+</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>
