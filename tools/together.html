@@ -3,9 +3,9 @@
 <script type="module">
 import * as L from '../logic.js'; import * as N from '../net.js';
 document.querySelector('button').onclick = async () => {
-  const p = document.querySelector('pre'), o = (s) => { p.textContent += s + '\n'; }; p.textContent = ''; const t = Date.now(), found = [];
+  const p = document.querySelector('pre'), o = (s) => { p.textContent += s + '\n'; }; p.textContent = ''; const t = Date.now(), found = [], alike = new Set();
   const seeds = document.querySelector('textarea').value.split('\n').map((l) => l.split(' - ')).filter((x) => x[1]).map(([a, b]) => ({ artist: a.trim(), title: b.trim() }));
-  await N.each(seeds, async (seed) => { const s = Date.now(); try { const list = await N.together(seed); o(`${list.length} for ${seed.title} (${Date.now() - s}ms)`); if (list.length) found.push({ seed, list }); } catch (e) { o(`FAILED ${seed.title}: ${e.message}`); } });
-  o(''); L.tally(found, { not: new Set(seeds.map(L.keyOf)) }).slice(0, 25).forEach((c) => o(`${c.sum.toFixed(1)}  ${c.title}, ${c.artist}  (${c.from.map((f) => f.seed.title).join(', ')})`)); o(`Finished in ${Date.now() - t}ms`);
+  await N.each(seeds, async (seed) => { const s = Date.now(); try { const list = await N.together(seed); o(`${list.length} for ${seed.title} (${Date.now() - s}ms)`); if (list.length) found.push({ seed, list }); const id = await N.artistId(seed); if (id) for (const a of await N.alike(id)) alike.add(L.plain(a.name)); alike.add(L.plain(seed.artist)); } catch (e) { o(`FAILED ${seed.title}: ${e.message}`); } });
+  o(''); L.tally(found, { not: new Set(seeds.map(L.keyOf)), alike }).slice(0, 25).forEach((c) => o(`${c.sum.toFixed(1)} ${c.sure ? 'similar artist' : '-'}  ${c.title}, ${c.artist}  (${c.from.map((f) => f.seed.title).join(', ')})`)); o(`Finished in ${Date.now() - t}ms`);
 };
 </script></html>

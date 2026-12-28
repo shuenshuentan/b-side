@@ -29,6 +29,7 @@ assert.ok(L.gap(F(0.2, 0.3, 80), F(0.2, 0.3, 160)) < 0.01, 'double time is the s
 assert.ok(L.odd('Song - Live at Home') && L.odd('Song (Sped Up)') && !L.odd('Live Forever') && !L.odd('Alive'));
 const pair = L.tally([{ seed: songs[0], list: [{ title: 'Top', artist: 'M', score: 100 }, { title: 'Both', artist: 'N', score: 80 }] }, { seed: songs[3], list: [{ title: 'Both', artist: 'N', score: 9 }, { title: 'Known', artist: 'K', score: 5 }] }], { known: new Set(['k']) });
 assert.equal(pair[0].title, 'Both', 'two of yours agreeing beat one'); assert.equal(pair.length, 2);
+assert.equal(L.tally([{ seed: songs[0], list: [{ title: 'Hit', artist: 'H', score: 100 }, { title: 'Near', artist: 'N', score: 40 }] }], { alike: new Set(['n']) })[0].title, 'Near', 'a similar artist beats a hit of the same year');
 const R = (name, a) => ({ name, uri: 'u', artists: [{ name: a }] }); assert.equal(L.pickMatch([R('One', 'Karaoke Stars'), R('One - Live at Home', 'P'), R('One', 'P')], S('One', 'P')).name, 'One'); assert.equal(L.pickMatch([R('Other', 'P')], S('One', 'P')), null);
 assert.equal(L.toSong({ type: 'episode', name: 'x', artists: [{ name: 'y' }] }), null); assert.equal(L.toSong(null), null);
 // what a song is about (these words are made up for the test)

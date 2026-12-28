@@ -49,12 +49,15 @@ export function rank(cands, { not = new Set(), known = new Set(), taste = {}, ma
 }
 
 // Songs that people play in one sitting with yours. `found` is [{ seed, list: [{ title, artist, score }] }]; the more of yours point to a song, the better.
-export function tally(found, { not = new Set(), known = new Set() } = {}) {
+// With chart hits, what's played together is often just whatever else was a hit that year. So a song counts for much less unless its artist is also in
+// `alike`: the artists Deezer calls similar, and the ones already there.
+export function tally(found, { not = new Set(), known = new Set(), alike = null } = {}) {
   const all = new Map();
   for (const { seed, list } of found) for (const c of list) {
     const key = keyOf(c); if (not.has(key) || known.has(plain(c.artist)) || odd(c.title)) continue;
-    const e = all.get(key) || { title: c.title, artist: c.artist, key, sum: 0, from: [] }; e.sum += 0.3 + c.score / list[0].score; e.from.push({ seed, match: 1 }); all.set(key, e);
+    const e = all.get(key) || { title: c.title, artist: c.artist, key, sum: 0, from: [] }; if (e.from.some((f) => f.seed === seed)) continue; e.sum += 0.3 + c.score / list[0].score; e.from.push({ seed, match: 1 }); all.set(key, e);
   }
+  for (const e of all.values()) { e.sure = !alike || alike.has(plain(e.artist)); if (!e.sure) e.sum *= 0.3; }
   return [...all.values()].sort((a, b) => b.sum - a.sum);
 }
 // Search can answer with covers and karaoke, so the title and the artist both have to agree.
