@@ -26,14 +26,16 @@ export function pickSeeds(songs, n, used = new Set(), rand = Math.random) {
 
 // Similar artists, each with which of yours led to them. `near` is a Map that grows with every round.
 export function addNear(near, seed, list) {
-  list.forEach((a, i) => { const e = near.get(a.id) || { ...a, from: [] }; if (!e.from.some((f) => plain(f.seed.artist) === plain(seed.artist))) e.from.push({ seed, match: 1 - i / 30 }); near.set(a.id, e); });
+  list.forEach((a, i) => { const e = near.get(a.id) || { ...a, from: [] }; if (!e.from.some((f) => plain(f.seed.artist) === plain(seed.artist))) e.from.push({ seed, match: 1 - i / 30, n: seed.n || 1 }); near.set(a.id, e); });
 }
 // The artists that the most of yours have in common come first. That is what keeps to the mood of a mixed playlist.
+// How close an artist is to the whole playlist. An artist with several songs in there counts for more.
+export const close = (e) => e.from.reduce((t, f) => t + (0.3 + f.match) * Math.sqrt(f.n || 1), 0);
 export const nearest = (near, n, { asked = new Set(), known = new Set(), taste = {} } = {}) => [...near.values()].filter((e) => !asked.has(e.id) && !known.has(plain(e.name)))
-  .map((e) => ({ e, p: e.from.reduce((t, f) => t + 0.3 + f.match, 0) * 0.9 ** Math.max(-3, Math.min(6, -(taste[plain(e.name)] || 0))) })).sort((a, b) => b.p - a.p).slice(0, n).map((x) => x.e);
+  .map((e) => ({ e, p: close(e) * 0.9 ** Math.max(-3, Math.min(6, -(taste[plain(e.name)] || 0))) })).sort((a, b) => b.p - a.p).slice(0, n).map((x) => x.e);
 
 // Best first, with artists spread out. `not` holds songs already there or skipped, `known` holds artists to leave out.
-export function rank(cands, { not = new Set(), known = new Set(), taste = {}, max = 3, shown = [] } = {}) {
+export function rank(cands, { not = new Set(), known = new Set(), taste = {}, max = 3, shown = [], own = new Set() } = {}) {
   const left = cands.filter((c) => !not.has(c.key) && !known.has(plain(c.artist))).map((c) => {
     const a = plain(c.artist);
     return { ...c, points: c.score * 0.9 ** Math.max(-3, Math.min(6, -(taste[a] || 0))) };
@@ -41,7 +43,9 @@ export function rank(cands, { not = new Set(), known = new Set(), taste = {}, ma
   const out = [], count = {}; for (const a of shown) count[a] = (count[a] || 0) + 1; // `shown`: artists that already came up, in order
   while (left.length) {
     const near = [...shown, ...out.map((o) => plain(o.artist))].slice(-4);
-    let i = left.findIndex((c) => !near.includes(plain(c.artist))); if (i < 0) i = 0;
+    // `own`: artists already in the playlist. At most one in four, so most of it is new.
+    const lately = near.slice(-3).some((a) => own.has(a)), fresh = (c) => !near.includes(plain(c.artist));
+    let i = left.findIndex((c) => fresh(c) && !(lately && own.has(plain(c.artist)))); if (i < 0) i = left.findIndex(fresh); if (i < 0) i = 0;
     const [c] = left.splice(i, 1), a = plain(c.artist);
     if ((count[a] = (count[a] || 0) + 1) <= max) out.push(c);
   }
@@ -83,12 +87,19 @@ export function judge(v, mood, no = []) {
   const near = closest(v, mood.list, mood.k), d = mean(near), off = no.length ? closest(v, no, 1)[0].d : 9;
   return { d, ok: d <= mood.limit, fit: Math.exp(-((d / mood.mid) ** 2) / 2) * (1 - 0.6 * Math.exp(-((off / 0.8) ** 2))), like: [...new Set(near.map((n) => n.x.s.title))].slice(0, 2) };
 }
+// Many small artists' songs have no numbers. Then the artist's other songs say something, and else it goes a little further back in the line.
+export function guessFit(others) {
+  if (!others.length) return 0.4;
+  if (others.filter((j) => j.ok).length < others.length / 3) return 0;
+  return 0.8 * others.reduce((t, j) => t + (j.ok ? j.fit : 0), 0) / others.length;
+}
 // Other versions of a song, which rarely are what anyone wants.
 export const odd = (t) => /\b(karaoke|sped up|slowed|nightcore|remix|commentary|instrumental|8d|cover|tribute|live (at|from|in|on)|(- |\()live|demo|acapella|a cappella|interlude|skit)\b/i.test(t);
 
 export function because(c, deck) {
+  if (c.own) return `More from ${c.artist}, already in here`;
   if (c.like?.length) return `Feels like ${c.like.join(' and ')}`;
   const names = [...new Map(c.from.map((f) => [plain(f.seed.artist), f.seed.artist])).values()], n = names.length;
   return `Similar to ${n > 2 ? `${names[0]} and ${n - 1} more ${deck === 'new' ? 'you play' : 'in here'}` : names.join(' and ')}`;
 }
-export const toSong = (t) => t && t.name && t.artists?.[0]?.name && (t.type || 'track') === 'track' ? { title: t.name, artist: t.artists[0].name, uri: t.uri, artists: t.artists.map((a) => a.name), id: t.id, isrc: t.external_ids?.isrc } : null;
+export const toSong = (t) => t && t.name && t.artists?.[0]?.name && (t.type || 'track') === 'track' ? { title: t.name, artist: t.artists[0].name, uri: t.uri, artists: t.artists.map((a) => a.name), aid: t.artists[0].id, id: t.id, isrc: t.external_ids?.isrc } : null;

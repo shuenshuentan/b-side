@@ -68,7 +68,16 @@ export const topSongs = (range) => sp(`/me/top/tracks?limit=50&time_range=${rang
 export const topArtists = (range) => sp(`/me/top/artists?limit=50&time_range=${range}`).then((j) => j.items || []);
 export const liked = async () => (await pages('/me/tracks', 50, 300)).map((e) => e && (e.track || e.item));
 // An artist's songs, 10 at a time because that's the most Spotify gives. Only exact name matches, since search is loose.
-export const songsBy = async (name, page) => ((await sp('/search?' + new URLSearchParams({ q: `artist:"${name.replace(/"/g, '')}"`, type: 'track', limit: 10, offset: page * 10 }))).tracks?.items || []).filter((t) => t?.artists?.some((a) => plain(a.name) === plain(name)));
+export async function songsBy(who, page) {
+  const n = plain(who.name), list = ((await sp('/search?' + new URLSearchParams({ q: `artist:"${who.name.replace(/"/g, '')}"`, type: 'track', limit: 10, offset: page * 10 }))).tracks?.items || []).filter((t) => t?.artists?.some((a) => plain(a.name) === n));
+  // Several artists can share a name. The right one is known, or is the one with the songs Deezer has for it.
+  const idOf = (t) => t.artists.find((a) => plain(a.name) === n).id, ids = [...new Set(list.map(idOf))];
+  if (!who.sid && ids.length > 1) {
+    const top = new Set(await best(who.id).catch(() => [])), hits = (i) => list.filter((t) => idOf(t) === i && top.has(bare(t.name))).length, b = ids.sort((x, y) => hits(y) - hits(x))[0];
+    if (hits(b)) who.sid = b;
+  }
+  return who.sid ? list.filter((t) => t.artists.some((a) => a.id === who.sid)) : list;
+}
 export const find = async (c) => { const q = (x) => x.replace(/"/g, ''); return pickMatch((await sp('/search?' + new URLSearchParams({ q: `track:"${q(c.title)}" artist:"${q(c.artist)}"`, type: 'track', limit: 5 }))).tracks?.items || [], c); };
 export const add = (to, uri) => to === 'liked' ? sp('/me/library?uris=' + encodeURIComponent(uri), { method: 'PUT' }) : sp(`/playlists/${to}/items`, { method: 'POST', body: JSON.stringify({ uris: [uri] }) });
 export const remove = (to, uri) => to === 'liked' ? sp('/me/library?uris=' + encodeURIComponent(uri), { method: 'DELETE' }) : sp(`/playlists/${to}/items`, { method: 'DELETE', body: JSON.stringify({ items: [{ uri }] }) });
@@ -92,11 +101,11 @@ export async function dz(path, args = {}, tries = 0) {
   if (!j || j.error.code === 4 || j.error.code === 700) { if (tries < 2) { await wait(j ? 2500 : 600); return dz(path, args, tries + 1); } throw new Oops(navigator.onLine ? 'Deezer, which finds the matches, is not answering. Try again in a minute.' : 'No connection. Check the internet and try again.', 'dz'); }
   return {}; // it doesn't know this one
 }
-// Who is who and who is like whom hardly changes, so the last 900 answers stay on the phone and the next time starts sooner.
+// Who is who and who is like whom hardly changes, so the last 2000 answers stay on the phone and the next time starts sooner.
 const NEAR = 'b-side-near', kept = load(NEAR, {}), once = new Map(); let later;
 const keep = (k, fn) => {
   if (k in kept) return Promise.resolve(kept[k]);
-  if (!once.has(k)) once.set(k, fn().then((v) => { if (v !== undefined) { kept[k] = v; clearTimeout(later); later = setTimeout(() => { const l = Object.keys(kept); for (const x of l.slice(0, Math.max(0, l.length - 900))) delete kept[x]; try { localStorage.setItem(NEAR, JSON.stringify(kept)); } catch {} }, 1500); } return v; }).catch((e) => { once.delete(k); throw e; }));
+  if (!once.has(k)) once.set(k, fn().then((v) => { if (v !== undefined) { kept[k] = v; clearTimeout(later); later = setTimeout(() => { const l = Object.keys(kept); for (const x of l.slice(0, Math.max(0, l.length - 2000))) delete kept[x]; try { localStorage.setItem(NEAR, JSON.stringify(kept)); } catch {} }, 1500); } return v; }).catch((e) => { once.delete(k); throw e; }));
   return once.get(k);
 };
 // Looks the artist up by one of their songs first, because plenty of artists share a name.
@@ -106,6 +115,9 @@ export const artistId = (s) => keep('a' + plain(s.artist), async () => {
   if (hit) return hit.artist.id;
   return ((await dz('/search/artist', { q: s.artist, limit: 10 })).data || []).filter((x) => plain(x.name) === a).sort((x, y) => (y.nb_fan || 0) - (x.nb_fan || 0))[0]?.id;
 });
+const best = (id) => keep('t' + id, async () => ((await dz(`/artist/${id}/top`, { limit: 25 })).data || []).map((t) => bare(t.title)));
+// Already on the phone, so asking costs nothing.
+export const knows = (s) => { const id = kept['a' + plain(s.artist)]; return !!id && 'r' + id in kept; };
 export const alike = (id) => keep('r' + id, async () => ((await dz(`/artist/${id}/related`, { limit: 20 })).data || []).map((a) => ({ id: a.id, name: a.name })));
 
 /* ---- ListenBrainz: which songs people play in one sitting. No key. Strong for English-language music, thin for Chinese, so Deezer stays beside it. ---- */
@@ -133,10 +145,12 @@ export async function moods(songs) { // the same recording often has several Spo
 }
 
 /* ---- LRCLIB: a song's words, only to work out what it's about. No key. It allows a dozen quickly, then wants a pause. ---- */
-const read = new Map(); let hush = 0;
+// Gives null when nobody wrote the words down, and undefined when there was no answer, which says nothing about the song.
+const read = new Map(), queue = []; let hush = 0, busy = 0;
+const spot = async () => { if (busy >= 4) await new Promise((r) => queue.push(r)); else busy++; }, leave = () => { const n = queue.shift(); n ? n() : busy--; };
 export function words(s) {
   const k = keyOf(s); if (read.has(k)) return read.get(k);
-  const go = (async () => {
+  const go = (async () => { await spot(); try {
     for (let i = 0; i < 4; i++) {
       while (Date.now() < hush) await wait(hush - Date.now() + Math.random() * 150);
       const r = await fetch('https://lrclib.net/api/search?' + new URLSearchParams({ track_name: bare(s.title), artist_name: s.artist })).catch(() => null);
@@ -144,8 +158,8 @@ export function words(s) {
       if (r && r.status !== 429 && r.status < 500) return null;
       hush = Math.max(hush, Date.now() + Math.min(10, +r?.headers.get('Retry-After') || 2) * 1000);
     }
-    read.delete(k); return null;
-  })();
+    read.delete(k); return undefined;
+  } finally { leave(); } })();
   read.set(k, go); return go;
 }
 

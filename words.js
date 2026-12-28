@@ -16,7 +16,8 @@ export function about(text, title = '') {
   const sum = (l, x) => l.reduce((t, [re, w]) => t + (x.match(re) || []).length * w, 0), t = tidy(title);
   return { love: (sum(LOVE, s) + sum(LOVE, t) * 2) / n * 100, loss: (sum(LOSS, s) + sum(LOSS, t) * 2) / n * 100 };
 }
-// A love song, or with `sad` also one about losing it.
-export const isLove = (a, sad = false) => !!a && (sad ? a.love + a.loss * 0.6 >= 2.6 && a.love >= 1 : a.love >= 2.3 && a.love > a.loss * 1.6);
+// A love song, or with `sad` also one about losing it. The bar is where quiet love songs that never say "love" much still pass, and songs about
+// something else mostly don't. `bar` is higher for telling whether a whole playlist is about love.
+export const isLove = (a, sad = false, bar = 1.2) => !!a && (sad ? a.love + a.loss * 0.6 >= 2.6 && a.love >= 1 : a.love >= bar && a.love > a.loss * 1.6);
 const NAME = /\b(love|lover|lovers|loving)\b|amor|romance|romantic|romantik|wedding|valentine|crush|sweetheart|date night|in my feels|soulmate|anniversary|boda|enamorad|愛|爱|戀|恋|情歌|情人|婚|사랑|❤|💕|💖|💗|💘|💞|💓|🥰|😍|💍|💌|♥/iu;
 export const named = (name) => NAME.test(name) && !/love (of|for) (music|dance|running)|lovely|beloved/i.test(name);

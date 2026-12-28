@@ -1,7 +1,7 @@
 import * as L from './logic.js';
 import * as N from './net.js';
 import { isLove, named } from './words.js';
-const VERSION = 8, { st, save } = N, $ = (q, r = document) => r.querySelector(q), app = $('#app');
+const VERSION = 9, { st, save } = N, $ = (q, r = document) => r.querySelector(q), app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const icon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const I = { back: icon('M15 4 7 12l8 8'), dots: icon('M4 7h16M4 17h16') };
@@ -54,7 +54,7 @@ function trouble(e, again) {
 const make = (id, from = {}) => ({ id, name: (mine || []).find((x) => x.id === id)?.name || 'Something new', queue: [], ready: [], used: new Set(), seen: new Set(from.seen), shown: [], pool: [], rounds: 0, songs: from.songs, has: from.has, known: from.known, feels: from.feels, mood: from.mood, full: from.full, no: from.no });
 const live = (d) => deck === d || d.early;
 /* The next few songs of each playlist wait on the phone, so opening it again needs no looking first. */
-const NEXT = 'b-side-next', STAMP = 4; let stash = {}; try { stash = JSON.parse(localStorage.getItem(NEXT)) || {}; } catch {} if (stash.v !== STAMP) stash = { v: STAMP };
+const NEXT = 'b-side-next', STAMP = 5; let stash = {}; try { stash = JSON.parse(localStorage.getItem(NEXT)) || {}; } catch {} if (stash.v !== STAMP) stash = { v: STAMP };
 const putBy = () => { try { localStorage.setItem(NEXT, JSON.stringify(stash)); } catch {} };
 function keepNext(d) { const l = [d.now, ...d.ready].filter(Boolean).slice(0, 4).map(({ id, uri, name, title, artist, artists, key, why, v }) => ({ id, uri, name, title, artist, artists, key, why, v })); if (l.length) stash[d.id] = l; else delete stash[d.id]; putBy(); }
 function wake(id) {
@@ -75,7 +75,7 @@ const theme = (d) => { if (d.id === 'new') return null; const t = st.say[d.id] ?
 async function guess(d) {
   if (d.id === 'new' || st.say[d.id] || st.love[d.id] || named(d.name) || d.songs.length < 4) return;
   const got = (await Promise.all(L.shuffle(d.songs).slice(0, 6).map((s) => N.words(s).catch(() => null)))).filter(Boolean); if (got.length < 3) return;
-  const share = (f) => got.filter(f).length / got.length; st.love[d.id] = share((a) => isLove(a)) >= 0.65 ? 'love' : share((a) => isLove(a, true)) >= 0.8 ? 'sad' : 'no'; save();
+  const share = (f) => got.filter(f).length / got.length; st.love[d.id] = share((a) => isLove(a, false, 2.3)) >= 0.65 ? 'love' : share((a) => isLove(a, true)) >= 0.8 ? 'sad' : 'no'; save();
   if (theme(d) && !d.checked) { for (const s of d.ready) d.seen.delete(s.key); d.ready = []; if (deck === d) { const b = $('[data-do=love]'); if (b) b.textContent = 'Love songs only'; } more(d); }
 }
 const target = () => deck.id === 'new' ? (st.to && names()[st.to] ? st.to : 'liked') : deck.id;
@@ -115,32 +115,40 @@ async function round(d) {
   if (!d.songs.length) { d.end = d.id === 'new' ? 'Play some music on Spotify first, so there’s something to go on' : 'Put a song or two in here first'; d.dry = true; return; }
   let seeds = L.pickSeeds(d.songs, many, d.used); if (!seeds.length) { d.used.clear(); seeds = L.pickSeeds(d.songs, many); }
   seeds.forEach((s) => d.used.add(L.keyOf(s))); seeds = [...new Map(seeds.map((s) => [L.plain(s.artist), s])).values()];
+  // Similar artists get looked up for every artist in the playlist, not only for these few. That finds two to three times as many right ones.
+  const count = {}; for (const s of d.songs) { const a = L.plain(s.artist); count[a] = (count[a] || 0) + 1; }
+  const linked = d.linked ||= new Set(), every = [...new Map(L.shuffle(d.songs).map((s) => [L.plain(s.artist), s])).values()].sort((a, b) => count[L.plain(b.artist)] - count[L.plain(a.artist)]);
+  const links = [...new Map([...seeds, ...(small ? every.filter(N.knows) : every.slice(0, 200).filter((s) => !linked.has(L.plain(s.artist))).slice(0, 90))].map((s) => [L.plain(s.artist), s])).values()].filter((s) => !linked.has(L.plain(s.artist)));
   const near = d.near ||= new Map(), asked = d.asked ||= new Set(), taste = st.taste;
   const not = new Set([...d.has, ...d.seen, ...(st.skip[d.id] || [])]), known = d.id === 'new' || st.only[d.id] ? d.known : new Set();
   // Songs played together with these. They all add up in d.found, so an answer that comes late counts in the next round.
   const found = d.found ||= [], tried = d.tried ||= new Set();
   const asking = N.each(seeds, async (seed) => { const list = await N.together(seed); if (list.length) found.push({ seed, list }); }).catch(() => {});
-  const [own] = await Promise.all([d.full || (small && d.mood) ? null : N.moods((d.songs = L.shuffle(d.songs)).slice(0, small ? 40 : 9999)).catch(() => []), N.each(seeds, async (seed) => { const id = await N.artistId(seed); if (id) L.addNear(near, seed, await N.alike(id)); })]);
+  const [own] = await Promise.all([d.full || (small && d.mood) ? null : N.moods((d.songs = L.shuffle(d.songs)).slice(0, small ? 40 : 9999)).catch(() => []), links.length ? N.each(links, async (s) => { const a = L.plain(s.artist), id = await N.artistId(s); if (id) L.addNear(near, { ...s, n: count[a] }, await N.alike(id)); linked.add(a); }, small ? 8 : 16) : null]);
   if (own) { d.feels = d.songs.slice(0, own.length).map((s, i) => ({ s, v: own[i] })).filter((x) => x.v); d.mood = L.moodOf(d.feels); d.full = !small || d.songs.length <= 40; }
   await Promise.race([asking, new Promise((r) => setTimeout(r, small ? 600 : 5000))]);
   const pairs = L.tally(found, { not: new Set([...not, ...tried]), known, alike: new Set([...d.known, ...[...near.values()].map((a) => L.plain(a.name))]) }).slice(0, small ? 8 : 24); pairs.forEach((p) => tried.add(p.key));
   const cands = new Map(), who = L.nearest(near, small ? (pairs.length > 5 ? 4 : 7) : pairs.length > 12 ? 10 : 16, { asked, known, taste }); who.forEach((a) => asked.add(a.id));
-  const close = (a) => a.from.reduce((t, f) => t + 0.3 + f.match, 0), top = Math.max(1, ...who.map(close));
-  await N.each(who.flatMap((a) => small ? [[a, 0]] : [[a, 0], [a, 1]]), async ([a, page]) => {
-    for (const t of await N.songsBy(a.name, page)) { const s = L.toSong(t); if (!s || L.odd(t.name)) continue; const key = L.keyOf({ artist: a.name, title: s.title }); if (!cands.has(key) && !s.artists.some((x) => not.has(L.keyOf({ artist: x, title: s.title })))) cands.set(key, { ...s, name: s.title, artist: a.name, key, from: a.from, near: 0.5 + close(a) / top }); }
+  // And more by artists already in there, those with several songs first: people often add more by the same ones.
+  const also = known.size || d.id === 'new' ? [] : every.filter((s) => !asked.has('own' + L.plain(s.artist))).slice(0, small ? 2 : 6).map((s) => ({ id: 'own' + L.plain(s.artist), name: s.artist, sid: s.aid, own: true, from: [{ seed: s, match: 1, n: count[L.plain(s.artist)] }] })); also.forEach((a) => asked.add(a.id));
+  await N.each([...also, ...who].flatMap((a) => small ? [[a, 0]] : [[a, 0], [a, 1]]), async ([a, page]) => {
+    for (const t of await N.songsBy(a, page)) { const s = L.toSong(t); if (!s || L.odd(t.name)) continue; const key = L.keyOf({ artist: a.name, title: s.title }); if (!cands.has(key) && !s.artists.some((x) => not.has(L.keyOf({ artist: x, title: s.title })))) cands.set(key, { ...s, name: s.title, artist: a.name, key, from: a.from, by: a.id, own: a.own, near: 1 }); }
   }, 7);
   await N.each(pairs, async (p) => {
     const s = L.toSong(await N.find(p)); if (!s || s.artists.some((x) => not.has(L.keyOf({ artist: x, title: s.title })))) return;
-    const n = (p.sure ? 0.9 : 0.35) + 0.9 * p.sum / pairs[0].sum * (p.sure ? 1 : 0.4), old = cands.get(p.key); if (old) old.near = Math.max(old.near, n) + 0.3; else cands.set(p.key, { ...s, name: s.title, artist: p.artist, key: p.key, from: p.from, near: n });
+    const n = (p.sure ? 0.9 : 0.35) + 0.9 * p.sum / pairs[0].sum * (p.sure ? 1 : 0.4), old = cands.get(p.key); if (old) old.plus = 0.3; else cands.set(p.key, { ...s, pair: true, name: s.title, artist: p.artist, key: p.key, from: p.from, near: n });
   }, 7);
   let list = [...cands.values()];
-  if (d.mood) { const v = await N.moods(list); list = list.map((c, i) => ({ ...c, v: v[i] })).filter((c) => c.v); }
+  if (d.mood) { const v = await N.moods(list); list = list.map((c, i) => ({ ...c, v: v[i] })); }
   d.pool = [...(d.pool || []), ...list]; d.rounds++; sift(d);
 }
 // Puts everything found so far in order. Runs again after every Skip and Add, so the next songs move away from or towards that one.
 function sift(d) {
-  const no = d.no || [], left = d.pool.filter((c) => !d.seen.has(c.key)).map((c) => { if (!d.mood || !c.v) return { ...c, score: c.near }; const j = L.judge(c.v, d.mood, no); return j.ok ? { ...c, like: j.like, score: j.fit * c.near } : null; }).filter(Boolean);
-  d.queue = L.rank(left, { taste: st.taste, max: d.id === 'new' ? 2 : 3, shown: d.shown ||= [] });
+  const no = d.no || [], kin = new Map(), top = Math.max(1, ...[...(d.near?.values() || [])].map(L.close));
+  const close = (c) => c.pair ? c.near : (c.own ? 0.9 + 0.15 * Math.min(4, c.from[0].n) : 0.5 + L.close(d.near.get(c.by) || c) / top) + (c.plus || 0);
+  const all = d.pool.map((c) => { const j = d.mood && c.v ? L.judge(c.v, d.mood, no) : null; if (j) { const a = L.plain(c.artist); kin.has(a) ? kin.get(a).push(j) : kin.set(a, [j]); } return { c, j }; });
+  const left = all.filter(({ c }) => !d.seen.has(c.key)).map(({ c, j }) => { if (!d.mood) return { ...c, score: close(c) }; const fit = j ? (j.ok ? j.fit : 0) : L.guessFit(kin.get(L.plain(c.artist)) || []); return fit ? { ...c, like: j?.like, score: fit * close(c) } : null; }).filter(Boolean);
+  d.queue = L.rank(left, { taste: st.taste, max: d.id === 'new' ? 2 : 3, shown: d.shown ||= [], own: d.id === 'new' ? new Set() : d.known });
 }
 // Songs kept from last time may have been added since, in Spotify itself.
 function late(d) {
@@ -155,8 +163,16 @@ async function more(d) {
     while (live(d) && !d.dry && d.ready.length < (d.now ? 3 : 1)) {
       if (!d.queue.length) { if (empty++ > 4) { d.end = 'That’s all I can find for now'; break; } await load(); if (d.guess && !d.now) await Promise.race([d.guess, new Promise((r) => setTimeout(r, 2500))]); continue; }
       const mode = theme(d), few = d.queue.splice(0, mode ? 4 : 1).filter((c) => !d.seen.has(c.key)); few.forEach((c) => d.seen.add(c.key));
-      const about = mode ? await Promise.all(few.map((c) => N.words(c).catch(() => null))) : []; if (mode) d.checked = true;
-      few.forEach((c, i) => { if (mode && !(about[i] ? isLove(about[i], mode === 'sad') : named(c.name))) return; empty = 0; c.why = L.because(c, d.id); d.shown.push(L.plain(c.artist)); d.ready.push(c); });
+      const about = mode ? await Promise.all(few.map((c) => N.words(c).catch(() => undefined))) : []; if (mode) d.checked = true;
+      const put = (c) => { empty = 0; c.why = L.because(c, d.id) + (c.blind ? '. Its words couldn’t be checked' : ''); d.shown.push(L.plain(c.artist)); d.ready.push(c); };
+      few.forEach((c, i) => {
+        const a = about[i]; if (!mode) return put(c);
+        if (a ? isLove(a, mode === 'sad') : named(c.name)) { d.sure = (d.sure || 0) + 1; return put(c); }
+        if (a) return;
+        if (a === undefined && (c.tries = (c.tries || 0) + 1) < 3) { d.seen.delete(c.key); return d.queue.push(c); } // no answer yet, so it waits its turn again
+        (d.blind ||= []).push({ ...c, blind: true }); // nobody wrote its words down
+      });
+      while (d.blind?.length && (d.sure || 0) >= 3) { d.sure -= 3; put(d.blind.shift()); }
       if (!d.now && d.ready.length) { d.now = d.ready.shift(); if (deck === d) drawSong(); }
     }
   } catch (e) { if (!e.kind) console.error(e); if (deck === d && e.kind === 'in') { d.busy = false; return setup(e.message); } d.end = e.kind ? e.message : 'Something went wrong'; }
