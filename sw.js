@@ -1,5 +1,5 @@
 // Opens from the copy on the phone. Changes only reach people when VERSION is bumped, here and in app.js.
-const VERSION = 'bside-v4';
+const VERSION = 'bside-v5';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'logic.js', 'net.js', 'words.js', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => e.waitUntil((async () => {
   const c = await caches.open(VERSION); await c.addAll(SHELL.map((f) => new Request(f, { cache: 'reload' })));

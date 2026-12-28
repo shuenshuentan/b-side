@@ -6,8 +6,8 @@ const LOVE = T([
   ['\\b(amor|amores|amo|amar|amarte|te quiero|te amo|enamorad[oa]|beso|besos|besarte|contigo|corazon|mi vida|abrazo|abrazarte|casarme)\\b', 1], ['\\b(je t aime|mon amour|amour|baiser|ti amo|amore|bacio|te adoro|meu amor|beijo|ich liebe|liebe)\\b', 1],
   ['愛|爱|戀|恋|喜歡|喜欢|鍾意|钟意|吻|擁抱|拥抱|嫁|娶|情人|溫柔|温柔|好き|キス|사랑|좋아해|키스', 1], ['永遠|永远|陪你|陪我|牽手|牵手|你的眼|抱', 0.7]]);
 const LOSS = T([
-  ['\\b(goodbye|heartbreak|heartbroken|broken heart|broke my heart|break my heart|breaking my heart|over you|moved on|move on|break up|broke up|breakup)\\b', 1.6], ['\\b(don t love me|didn t love me|never loved|stopped loving|used to love|not in love|fell out of love|fall out of love|hate you|hate that)\\b', 2],
-  ['\\b(without you|miss you|missing you|let you go|letting go|let me go|left me|leave me|leaving me|you left|you re gone|when you were|used to|someone else|somebody else|somebody new)\\b', 1], ['\\b(tears|cry|cried|crying|hurt|hurts|lonely|gone|lie|lied|lies|liar|sorry|regret|pain|alone)\\b', 0.5],
+  ['\\b(goodbyes?|heartbreak|heartbroken|broken heart|bro?ke my heart|break(ing)? my heart|over you|get over|moved on|move on|br(ea|o)ke? up|breakup|it s over|isn t over|we re over|my ex)\\b', 1.6], ['\\b((don|didn|doesn) t love (me|you)|never loved|stopped loving|used to love|not in love|fell out of love|fall out of love|hate you|loved you|you loved|still love you|love me better|love myself)\\b', 1.8],
+  ['\\b(without you|miss you|missing you|let you go|letting go|let me go|left me|leave me|leaving|you left|you re gone|i m gone|when you were|used to|someone else|somebody else|somebody new|someone like you|blonde girl|forget (me|you)|don t forget|nothing but the best|how (could you|you could|can you)|you (said|promised|told me)|(we|you) (were|had) (right|gold|good|happy|perfect)|settled down|second best|wasn t enough|not enough|fall(ing|s)? apart|too late|come back|all alone|by myself)\\b', 1], ['\\b(tears|cry|cried|crying|hurts?|hurting|lonely|gone|lied|lies|liar|sorry|regrets?|pain|alone|broke|broken|memories|bittersweet|fool|empty|numb|i heard|i guess|i wish|wish you|i thought|remember when)\\b', 0.7],
   ['\\b(adios|sin ti|te extrano|me dejaste|te fuiste|olvidar|olvidarte|llorar|lloro|lagrimas|dolor|soledad|mentira|mentiras)\\b', 1], ['分手|離開|离开|再見|再见|眼淚|眼泪|淚|泪|寂寞|孤單|孤单|忘記|忘记|失去|傷心|伤心|心碎|放手|さよなら|涙|이별|눈물|안녕', 1]]);
 const tidy = (s) => s.toLowerCase().normalize('NFKD').replace(/(?<=\p{Script=Latin})\p{M}/gu, '').normalize('NFC').replace(/[’'`]/g, ' ').replace(/[^\p{L}\p{N}\n]+/gu, ' ');
 export function about(text, title = '') {
@@ -17,6 +17,6 @@ export function about(text, title = '') {
   return { love: (sum(LOVE, s) + sum(LOVE, t) * 2) / n * 100, loss: (sum(LOSS, s) + sum(LOSS, t) * 2) / n * 100 };
 }
 // A love song, or with `sad` also one about losing it.
-export const isLove = (a, sad = false) => !!a && (sad ? a.love + a.loss * 0.6 >= 2.6 && a.love >= 1 : a.love >= 2.3 && a.love > a.loss * 1.25);
+export const isLove = (a, sad = false) => !!a && (sad ? a.love + a.loss * 0.6 >= 2.6 && a.love >= 1 : a.love >= 2.3 && a.love > a.loss * 1.6);
 const NAME = /\b(love|lover|lovers|loving)\b|amor|romance|romantic|romantik|wedding|valentine|crush|sweetheart|date night|in my feels|soulmate|anniversary|boda|enamorad|愛|爱|戀|恋|情歌|情人|婚|사랑|❤|💕|💖|💗|💘|💞|💓|🥰|😍|💍|💌|♥/iu;
 export const named = (name) => NAME.test(name) && !/love (of|for) (music|dance|running)|lovely|beloved/i.test(name);

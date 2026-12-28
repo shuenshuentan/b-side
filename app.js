@@ -1,7 +1,7 @@
 import * as L from './logic.js';
 import * as N from './net.js';
 import { isLove, named } from './words.js';
-const VERSION = 4, { st, save } = N, $ = (q, r = document) => r.querySelector(q), app = $('#app');
+const VERSION = 5, { st, save } = N, $ = (q, r = document) => r.querySelector(q), app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const icon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const I = { back: icon('M15 4 7 12l8 8'), dots: icon('M4 7h16M4 17h16') };
@@ -54,7 +54,7 @@ function trouble(e, again) {
 const make = (id, from = {}) => ({ id, name: (mine || []).find((x) => x.id === id)?.name || 'Something new', queue: [], ready: [], used: new Set(), seen: new Set(from.seen), shown: [], pool: [], rounds: 0, songs: from.songs, has: from.has, known: from.known, feels: from.feels, mood: from.mood, full: from.full, no: from.no });
 const live = (d) => deck === d || d.early;
 /* The next few songs of each playlist wait on the phone, so opening it again needs no looking first. */
-const NEXT = 'b-side-next', STAMP = 1; let stash = {}; try { stash = JSON.parse(localStorage.getItem(NEXT)) || {}; } catch {} if (stash.v !== STAMP) stash = { v: STAMP };
+const NEXT = 'b-side-next', STAMP = 2; let stash = {}; try { stash = JSON.parse(localStorage.getItem(NEXT)) || {}; } catch {} if (stash.v !== STAMP) stash = { v: STAMP };
 const putBy = () => { try { localStorage.setItem(NEXT, JSON.stringify(stash)); } catch {} };
 function keepNext(d) { const l = [d.now, ...d.ready].filter(Boolean).slice(0, 4).map(({ id, uri, name, title, artist, artists, key, why, v }) => ({ id, uri, name, title, artist, artists, key, why, v })); if (l.length) stash[d.id] = l; else delete stash[d.id]; putBy(); }
 function wake(id) {
