@@ -1,6 +1,6 @@
 // Opens from the copy on the phone. Changes only reach people when VERSION is bumped, here and in app.js.
 const VERSION = 'bside-v1';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'logic.js', 'net.js', 'config.js', 'manifest.webmanifest', 'fonts/anybody.woff2', 'fonts/anybody-ext.woff2', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'logic.js', 'net.js', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => e.waitUntil((async () => {
   const c = await caches.open(VERSION); await c.addAll(SHELL.map((f) => new Request(f, { cache: 'reload' })));
   // Right after an update the server can still hand out an old app.js. Don't mix two versions: try again next time.

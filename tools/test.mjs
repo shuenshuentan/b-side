@@ -22,11 +22,5 @@ assert.equal(L.pickMatch([R('One', 'Karaoke Stars'), R('One - Remastered 2009', 
 assert.equal(L.pickMatch([R('One', 'Karaoke Stars')], S('One', 'P')), null); assert.equal(L.pickMatch([R('Other', 'P')], S('One', 'P')), null);
 assert.match(L.because(g.find((x) => x.title === 'One'), 'k'), /Goes with a and d/);
 assert.equal(L.toSong({ type: 'episode', name: 'x', artists: [{ name: 'y' }] }), null); assert.equal(L.toSong(null), null);
-// every colour pair reads at 4.5 to 1
-const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
-const lum = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0);
-const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
-let n = 0; for (const [, g2, t, l, i] of css.matchAll(/--g:(#\w{6});--t:(#\w{6});--l:(#\w{6});--i:(#\w{6})/g)) { n++; assert.ok(ratio(g2, t) >= 4.5, g2 + t); assert.ok(ratio(l, i) >= 4.5, l + i + ratio(l, i)); }
-assert.equal(n, 9);
 const v = (f, re) => readFileSync(new URL('../' + f, import.meta.url), 'utf8').match(re)[1]; assert.equal(v('sw.js', /bside-v(\d+)/), v('app.js', /VERSION = (\d+)/), 'same version in both files');
 console.log('ok');

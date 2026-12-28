@@ -48,19 +48,19 @@ with sync_playwright() as p:
         if signed: c.add_init_script("if(!localStorage['b-side-v1'])localStorage['b-side-v1']=JSON.stringify({cid:'%s',key:'%s',tok:{a:'good',r:'r',until:Date.now()+9e6}})" % ('a' * 32, 'b' * 32))
         g.goto(BASE); return g
     shot = lambda g, n: out and g.screenshot(path=f'{out}/{n}.png')
-    title = lambda g: g.inner_text('.title span')
-    ready = lambda g: (g.wait_for_selector('.title span'), g.wait_for_timeout(500))
+    title = lambda g: g.inner_text('.title')
+    ready = lambda g: (g.wait_for_selector('.title'), g.wait_for_timeout(500))
     # first time: both keys, a wrong one, then Spotify and back
     g = page(signed=False); g.wait_for_selector('form'); shot(g, 'setup'); g.fill('input', 'nope'); g.click('.go'); assert '32' in g.inner_text('.err')
     g.fill('input', 'a' * 32); g.click('.go'); g.wait_for_selector('text=2 of 2'); g.fill('input', 'c' * 32); g.click('.go'); g.wait_for_selector('text=accept that key')
     g.fill('input', 'b' * 32); g.click('.go'); g.wait_for_selector('text=All set'); g.click('[data-do=in]'); g.wait_for_selector('.shelf')
     a = [x for x in log if x[0] == 'AUTH'][0][1]; assert a['redirect_uri'] == BASE and a['code_challenge_method'] == 'S256' and 'code_verifier=' in [x for x in log if x[0] == 'TOKEN'][0][1]; assert '?' not in g.url
-    assert g.locator('.shelf .disc').count() == 7 and not g.locator('text=Not mine').count(); shot(g, 'home')
-    # a playlist: add, undo, skip, swipe
+    assert g.locator('.shelf button').count() == 8 and not g.locator('text=Not mine').count(); shot(g, 'home')
+    # a playlist: add, undo, skip
     g.click('text=Sunday cooking'); ready(g); shot(g, 'song'); one = title(g); log.clear(); g.click('[data-do=add]'); g.wait_for_selector('text=Added to Sunday cooking'); ready(g); assert title(g) != one
     w = [x for x in log if x[0] == 'POST']; assert w[0][1] == '/playlists/p0/items' and 'uris' in w[0][3]; shot(g, 'added')
     g.click('text=Undo'); g.wait_for_selector('text=Taken out'); w = [x for x in log if x[0] == 'DELETE']; assert '"items"' in w[0][3]
-    two = title(g); g.mouse.move(200, 300); g.mouse.down(); g.mouse.move(120, 300, steps=4); g.wait_for_timeout(50); shot(g, 'swipe'); g.mouse.move(40, 300, steps=4); g.mouse.up(); g.wait_for_timeout(1000); assert title(g) != two
+    two = title(g); g.click('[data-do=skip]'); g.wait_for_timeout(500); assert title(g) != two
     seen = {one, two}
     for _ in range(40):
         if g.locator('.again').count(): break
@@ -69,15 +69,15 @@ with sync_playwright() as p:
     assert g.locator('.again').count(); shot(g, 'end')
     g.click('.opt'); g.wait_for_timeout(900); assert 'New artists only' in g.inner_text('.opt'); g.click('[aria-label=Back]'); g.wait_for_selector('.shelf')
     # discover: no artist you already play, saves to Liked Songs
-    g.click('.new'); ready(g); shot(g, 'new'); assert not any(x in g.inner_text('.artist') for x in A[:4]); log.clear(); g.click('[data-do=add]'); g.wait_for_selector('text=Saved to Liked'); assert [x for x in log if x[0] == 'PUT'][0][1] == '/me/library'
+    g.click('[data-open=new]'); ready(g); shot(g, 'new'); assert not any(x in g.inner_text('.artist') for x in A[:4]); log.clear(); g.click('[data-do=add]'); g.wait_for_selector('text=Saved to Liked'); assert [x for x in log if x[0] == 'PUT'][0][1] == '/me/library'
     g.click('.opt'); g.click('#sheet >> text=Focus'); assert 'Focus' in g.inner_text('.opt'); g.go_back(); g.wait_for_selector('.shelf'); g.click('[aria-label=Settings]'); g.wait_for_timeout(300); shot(g, 'settings'); g.click('#sheet >> text=Close')
     # a refused add puts the song back
     mode['deny'] = 1; g.click('text=Rainy commute'); ready(g); g.click('[data-do=add]'); g.wait_for_selector('text=Spotify said no'); mode.clear(); g.context.close()
     # sizes: nothing sideways, nothing cut, buttons on screen
     for w, h in ((320, 548), (375, 647), (393, 759), (440, 860), (820, 1156), (1180, 796), (852, 372)):
-        g = page(w, h); g.wait_for_selector('.shelf'); assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'), (w, h); tops = g.evaluate("[...document.querySelectorAll('.pick b')].filter(b=>{const r=document.createRange();r.selectNodeContents(b);return r.getBoundingClientRect().top<b.getBoundingClientRect().top-3}).map(b=>b.textContent)"); assert not tops, (w, tops); shot(g, f'home-{w}'); g.click('text=Gym'); ready(g)
+        g = page(w, h); g.wait_for_selector('.shelf'); assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'), (w, h); shot(g, f'home-{w}'); g.click('text=Gym'); ready(g)
         for t in ('The Long Way Round to Your House', 'Unapologetically', 'Everything You Left in the Car'): # worst cases
-            g.evaluate("t=>{document.querySelector('.title span').textContent=t;dispatchEvent(new Event('resize'))}", t); bad = g.evaluate("""()=>{const o=[],r=q=>document.querySelector(q).getBoundingClientRect(),y=document.querySelector('.two').getBoundingClientRect();if(y.bottom>innerHeight+1)o.push('buttons');for(const q of ['.title','.why','.artist']){const b=r(q);if(b.left<0||b.right>innerWidth)o.push(q)}if(r('.title').top<r('.artist').bottom-2)o.push('artist on title');const t=document.querySelector('.title span');if(t.classList.contains('tight'))o.push('title cut');if(r('.title').bottom>r('.stage u').top+2)o.push('hole');if(r('.why').bottom>r('.stage').bottom)o.push('why');return o}"""); assert not bad, (w, h, t, bad)
+            g.evaluate("t=>{document.querySelector('.title').textContent=t}", t); bad = g.evaluate("()=>{const r=q=>document.querySelector(q).getBoundingClientRect(),o=[];if(r('.two').bottom>innerHeight+1)o.push('buttons');if(r('.why').bottom>r('.two').top+1&&r('.why').right>r('.two').left)o.push('why');if(document.documentElement.scrollWidth>innerWidth)o.push('wide');return o}"); assert not bad, (w, h, t, bad)
         shot(g, f'song-{w}'); g.context.close()
     b.close()
 assert not errs, errs

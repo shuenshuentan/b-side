@@ -2,7 +2,7 @@
 import { plain, cleanTags } from './logic.js';
 import { CLIENT_ID, LASTFM_KEY } from './config.js';
 const KEY = 'b-side-v1', TAGS = 'b-side-tags';
-const fresh = () => ({ cid: '', key: '', tok: null, skip: {}, taste: {}, col: {}, only: {}, to: null });
+const fresh = () => ({ cid: '', key: '', tok: null, skip: {}, taste: {}, only: {}, to: null });
 const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return d; } };
 export const st = load(KEY, fresh());
 export const tags = load(TAGS, {});

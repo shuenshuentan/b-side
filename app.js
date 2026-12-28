@@ -12,10 +12,7 @@ function say(text, act) {
   if (act) { const b = document.createElement('button'); b.textContent = act[0]; b.onclick = () => { el.classList.remove('on'); act[1](); }; el.append(b); }
   sayT = setTimeout(() => el.classList.remove('on'), act ? 6000 : 4000);
 }
-// Biggest size that fits its box without breaking a word.
-function fit(el, big, small) { let s = big; el.classList.remove('tight'); el.classList.add('fitting'); const over = () => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1; el.style.fontSize = s + 'px'; while (s > small && over()) el.style.fontSize = (s -= 1) + 'px'; const cut = over(); el.classList.remove('fitting'); el.classList.toggle('tight', cut); }
-const fitAll = () => { for (const e of document.querySelectorAll('.disc.pick b')) fit(e, e.closest('.wide') ? 44 : 27, 17); const t = $('.deck .title span'); if (t) fit(t, 62, 20); };
-function show(html, cls = '') { app.className = cls; app.innerHTML = html; app.scrollTop = 0; fitAll(); }
+function show(html, cls = '') { app.className = cls; app.innerHTML = html; app.scrollTop = 0; }
 
 /* ---- first time ---- */
 const steps = (n) => `<p class="n">${n} of 2</p>`;
@@ -26,22 +23,21 @@ function setup(msg = '') {
       <ol><li>Open the <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify developer page</a>, log in and tap <b>Create app</b>. Any name works. It needs Premium.</li>
       <li>Under <b>Redirect URIs</b>, add exactly this:<button class="copy" data-do="copy">${esc(N.home())}<i>Copy</i></button></li>
       <li>Tick <b>Web API</b>, save, and copy the <b>Client ID</b>. Leave the secret alone.</li></ol>
-      <form data-do="cid"><label>Client ID<input name="v" autocapitalize="off" autocomplete="off" spellcheck="false" required></label><p class="err" role="alert">${esc(msg)}</p><button class="go">Next</button></form></div>`, 'silver');
+      <form data-do="cid"><label>Client ID<input name="v" autocapitalize="off" autocomplete="off" spellcheck="false" required></label><p class="err" role="alert">${esc(msg)}</p><button class="go">Next</button></form></div>`);
   } else if (!N.lastKey()) {
     show(`<div class="set">${steps(2)}<h1>Let it hear what goes together</h1>
       <p>Last.fm knows which songs people play side by side. It’s free.</p>
       <ol><li>Open <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener">Last.fm’s key page</a> and log in or sign up.</li><li>Give it any name, leave the callback empty, and copy the <b>API key</b>.</li></ol>
-      <form data-do="key"><label>API key<input name="v" autocapitalize="off" autocomplete="off" spellcheck="false" required></label><p class="err" role="alert">${esc(msg)}</p><button class="go">Next</button></form></div>`, 'silver');
-  } else show(`<div class="set"><h1>All set. Connect Spotify and pick a playlist.</h1><p class="err" role="alert">${esc(msg)}</p><button class="go" data-do="in">Connect Spotify</button><button class="link" data-do="settings">Settings</button></div>`, 'silver');
+      <form data-do="key"><label>API key<input name="v" autocapitalize="off" autocomplete="off" spellcheck="false" required></label><p class="err" role="alert">${esc(msg)}</p><button class="go">Next</button></form></div>`);
+  } else show(`<div class="set"><h1>All set. Connect Spotify and pick a playlist.</h1><p class="err" role="alert">${esc(msg)}</p><button class="go" data-do="in">Connect Spotify</button><button class="link" data-do="settings">Settings</button></div>`);
 }
 
-/* ---- every playlist is a record ---- */
-const colour = (id) => { if (!(id in st.col)) { st.col[id] = Object.keys(st.col).length % 7; save(); } return st.col[id]; };
+/* ---- your playlists ---- */
 async function start() {
   if (!N.cid() || !N.lastKey() || !st.tok) return setup();
   deck = null; if (leaving) return location.reload();
   if (mine) return shelf();
-  show('<p class="wait">Getting your playlists</p>', 'silver');
+  show('<p class="wait">Getting your playlists</p>');
   try {
     const [who, all] = await Promise.all([N.me(), N.playlists()]);
     mine = all.filter((p) => p && (p.owner?.id === who.id || p.collaborative)).map((p) => ({ id: p.id, name: p.name || 'Untitled', n: (p.items || p.tracks)?.total ?? 0 }));
@@ -50,50 +46,42 @@ async function start() {
 }
 function shelf() {
   show(`<header><h1>B-Side</h1><button class="ic" data-do="settings" aria-label="Settings">${I.dots}</button></header>
-    <button class="disc pick wide new" data-open="new"><b>Something new</b><u></u><span>artists you don’t play yet</span></button>
-    <div class="shelf">${mine.map((p) => `<button class="disc pick c${colour(p.id)}" data-open="${esc(p.id)}"><b>${esc(p.name)}</b><u></u><span>${p.n} ${p.n === 1 ? 'song' : 'songs'}</span></button>`).join('')}</div>
-    ${mine.length ? '' : '<p class="pad">No playlists of your own yet. Only ones you made, or make together with someone, can show up here.</p>'}`, 'silver home');
+    <ul class="shelf"><li><button data-open="new"><span>Something new<small>Artists you don’t play yet</small></span></button></li>${mine.map((p) => `<li><button data-open="${esc(p.id)}"><span>${esc(p.name)}<small>${p.n} ${p.n === 1 ? 'song' : 'songs'}</small></span></button></li>`).join('')}</ul>
+    ${mine.length ? '' : '<p class="pad">No playlists of your own yet. Only ones you made, or make together with someone, can show up here.</p>'}`, 'home');
 }
 function trouble(e, again) {
   if (e.kind === undefined) console.error(e);
-  show(`<div class="set"><h1>${esc(e.kind ? e.message : 'Something went wrong.')}</h1><button class="go" data-do="again">Try again</button><button class="link" data-do="settings">Settings</button></div>`, 'silver');
+  show(`<div class="set"><h1>${esc(e.kind ? e.message : 'Something went wrong.')}</h1><button class="go" data-do="again">Try again</button><button class="link" data-do="settings">Settings</button></div>`);
   $('[data-do=again]').onclick = (ev) => { ev.stopPropagation(); again(); };
 }
 
-/* ---- one record at a time ---- */
+/* ---- one song at a time ---- */
 function open(id) {
   const p = (mine || []).find((x) => x.id === id);
-  deck = { id, name: p ? p.name : 'Something new', c: id === 'new' ? 'new' : 'c' + colour(id), queue: [], ready: [], used: new Set(), seen: new Set(), rounds: 0 };
+  deck = { id, name: p ? p.name : 'Something new', queue: [], ready: [], used: new Set(), seen: new Set(), rounds: 0 };
   history.pushState({ deck: id }, ''); drawDeck(); more(deck);
 }
 const target = () => deck.id === 'new' ? (st.to && names()[st.to] ? st.to : 'liked') : deck.id;
 function drawDeck() {
   const o = deck.id === 'new' ? `<button class="opt" data-do="to">Saves to ${esc(target() === 'liked' ? 'Liked Songs' : names()[target()])}</button>` : `<button class="opt" data-do="only" aria-pressed="${!!st.only[deck.id]}">${st.only[deck.id] ? 'New artists only' : 'Any artist'}</button>`;
   show(`<header><button class="ic" data-do="home" aria-label="Back">${I.back}</button><div><h1>${esc(deck.name)}</h1>${o}</div></header>
-    <div class="stage"><div class="disc" aria-live="polite"></div></div><div class="play"></div>
-    <div class="two"><button data-do="skip">Skip</button><button class="yes" data-do="add">${deck.id === 'new' ? 'Save' : 'Add'}</button></div>`, 'deck ' + deck.c);
+    <div class="play"></div><div class="song" aria-live="polite"></div>
+    <div class="two"><button data-do="skip">Skip</button><button class="yes" data-do="add">${deck.id === 'new' ? 'Save' : 'Add'}</button></div>`, 'deck');
   drawSong();
 }
-function drawSong(from) {
-  const d = $('.stage .disc'); if (!d || !deck) return; const s = deck.now;
+function drawSong() {
+  const d = $('.song'); if (!d || !deck) return; const s = deck.now;
   for (const b of document.querySelectorAll('.two button')) b.disabled = !s;
-  if (!s) { d.getAnimations().forEach((a) => a.cancel()); d.style.transform = '';
+  if (!s) {
     $('.play').innerHTML = '';
-    d.className = 'disc' + (deck.end ? '' : ' spin');
-    d.innerHTML = deck.end ? `<p class="end">${esc(deck.end)}</p><u></u><button class="again" data-do="more">Try again</button>` : `<p class="end">${deck.rounds ? 'Finding more' : 'Listening to what’s in here'}</p><u></u>`;
+    d.innerHTML = deck.end ? `<p class="end">${esc(deck.end)}</p><button class="again" data-do="more">Try again</button>` : `<p class="end">${deck.rounds ? 'Finding more' : 'Listening to what’s in here'}</p>`;
     return;
   }
-  d.className = 'disc'; d.style.transform = ''; d.getAnimations().forEach((a) => a.cancel()); // let go of the roll that took the last one away
-  d.innerHTML = `<p class="artist">${esc(s.artists.join(', '))}</p><h2 class="title"><span>${esc(s.name)}</span></h2><u></u><p class="why">${esc(L.because(s, deck.id))}</p>`;
-  fitAll(); if (from) roll(d, from * innerWidth * 1.3, 0, 380);
+  d.innerHTML = `<h2 class="title">${esc(s.name)}</h2><p class="artist">${esc(s.artists.join(', '))}</p><p class="why">${esc(L.because(s, deck.id))}</p>`;
   // A new frame each time, because changing the address of an old one adds a step to Back.
   const f = document.createElement('iframe'); f.title = `Listen to ${s.name}`; f.allow = 'autoplay; clipboard-write; encrypted-media; fullscreen'; f.src = `https://open.spotify.com/embed/track/${encodeURIComponent(s.id)}?utm_source=generator`;
   $('.play').replaceChildren(f);
 }
-const still = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
-// It rolls like a real one: the turn matches the distance.
-const at = (d, x) => `translateX(${x}px) rotate(${x / (d.offsetWidth / 2)}rad)`;
-const roll = (d, a, b, ms) => still() ? Promise.resolve() : d.animate([{ transform: at(d, a) }, { transform: at(d, b) }], { duration: ms, easing: b ? 'cubic-bezier(.5,0,.9,.6)' : 'cubic-bezier(.2,.8,.3,1)', fill: b ? 'forwards' : 'none' }).finished;
 
 async function songsFor(d) {
   if (d.id !== 'new') { d.songs = (await N.playlistSongs(d.id)).map(L.toSong).filter(Boolean); d.has = new Set(d.songs.flatMap((s) => s.artists.map((a) => L.keyOf({ artist: a, title: s.title })))); d.known = new Set(d.songs.flatMap((s) => s.artists.map(L.plain))); return; }
@@ -129,25 +117,22 @@ async function more(d) {
       if (artists.some((a) => d.has.has(L.keyOf({ artist: a, title: hit.name })))) continue;
       empty = 0;
       d.ready.push({ ...c, id: hit.id, uri: hit.uri, name: hit.name, artists });
-      if (!d.now) { d.now = d.ready.shift(); if (live()) drawSong(1); }
+      if (!d.now) { d.now = d.ready.shift(); if (live()) drawSong(); }
     }
   } catch (e) { if (!e.kind) console.error(e); if (live() && e.kind === 'in') { d.busy = false; return setup(e.message); } d.end = e.kind ? e.message : 'Something went wrong'; }
   d.busy = false; if (live() && !d.now) { d.end ||= 'That’s all I can find for now'; drawSong(); }
 }
-const next = (dir) => { deck.now = deck.ready.shift(); drawSong(deck.now ? -dir : 0); more(deck); };
+const next = () => { deck.now = deck.ready.shift(); drawSong(); more(deck); };
 const lean = (s, n) => { const a = L.plain(s.artist); st.taste[a] = (st.taste[a] || 0) + n; };
-let moving = false;
-async function choose(yes, x = 0) {
-  const d = deck, s = d?.now; if (!s || moving) return; moving = true;
-  const dir = yes ? 1 : -1, to = target();
-  try { await roll($('.stage .disc'), x, dir * innerWidth * 1.3, 260); } catch {} moving = false;
+function choose(yes) {
+  const d = deck, s = d?.now; if (!s) return; const to = target();
   if (yes) {
     lean(s, 1); save();
     const put = N.add(to, s.uri); d.has.add(s.key);
     put.then(() => { const p = (mine || []).find((q) => q.id === to); if (p) p.n++; say(to === 'liked' ? 'Saved to Liked Songs' : `Added to ${names()[to] || 'your playlist'}`, ['Undo', () => N.remove(to, s.uri).then(() => { if (p) p.n--; d.has.delete(s.key); lean(s, -1); save(); say('Taken out again'); }, (e) => say(e.message))]); },
-      (e) => { d.has.delete(s.key); d.seen.delete(s.key); lean(s, -1); save(); say(e.message); if (deck === d) d.ready.push(s); if (deck === d && !d.now) next(1); });
+      (e) => { d.has.delete(s.key); d.seen.delete(s.key); lean(s, -1); save(); say(e.message); if (deck === d) d.ready.push(s); if (deck === d && !d.now) next(); });
   } else { lean(s, -1); (st.skip[d.id] ||= []).push(s.key); st.skip[d.id] = st.skip[d.id].slice(-1500); save(); }
-  if (deck === d) next(dir);
+  if (deck === d) next();
 }
 
 /* ---- settings and the "saves to" list ---- */
@@ -179,15 +164,9 @@ document.addEventListener('submit', async (e) => {
   err.textContent = 'Checking'; try { await N.checkKey(v); save(); start(); } catch (x) { err.textContent = x.message; }
 });
 
-/* ---- swiping. The far left edge is iOS's own Back ---- */
-let drag = null;
-app.addEventListener('pointerdown', (e) => { if (e.target.closest('.stage') && !e.target.closest('button') && deck?.now && !moving && e.clientX > 24) drag = { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId, d: $('.stage .disc'), dx: 0 }; });
-app.addEventListener('pointermove', (e) => { if (drag?.id !== e.pointerId) return; drag.dx = e.clientX - drag.x; drag.d.style.transform = at(drag.d, drag.dx); const a = drag.dx > 60 ? 'yes' : drag.dx < -60 ? 'no' : ''; app.dataset.lean = a; });
-const drop = (e) => { if (drag?.id !== e.pointerId) return; const { dx, t, d } = drag; drag = null; app.dataset.lean = ''; if (e.type === 'pointerup' && (Math.abs(dx) > 100 || (Math.abs(dx) > 35 && Math.abs(dx) / (e.timeStamp - t) > 0.45))) return choose(dx > 0, dx); d.style.transform = ''; if (dx) roll(d, dx, 0, 260); };
-app.addEventListener('pointerup', drop); app.addEventListener('pointercancel', drop);
 addEventListener('keydown', (e) => { if (deck && !$('#sheet').open) { if (e.key === 'ArrowLeft') choose(false); if (e.key === 'ArrowRight') choose(true); } });
 addEventListener('popstate', () => { $('#sheet').close(); if (deck) start(); });
-addEventListener('resize', fitAll); $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') e.target.close(); });
+$('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') e.target.close(); });
 
 if ('serviceWorker' in navigator) { const had = navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { if (deck) leaving = true; else if (!$('.set')) location.reload(); } }); }
-(async () => { await document.fonts.load('700 30px Anybody').catch(() => {}); try { await N.comeBack(); } catch (e) { return setup(e.message); } start(); })();
+(async () => { try { await N.comeBack(); } catch (e) { return setup(e.message); } start(); })();

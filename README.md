@@ -2,7 +2,7 @@
 
 A phone app that finds songs for your Spotify playlists.
 
-- **Tap a playlist** and songs that suit it come up one at a time, each with the song of yours it goes with. Listen, then **Add** or **Skip** (or swipe right or left). Adding puts it straight in the playlist, and you can undo it.
+- **Tap a playlist** and songs that suit it come up one at a time, each with the song of yours it goes with. Listen, then **Add** or **Skip**. Adding puts it straight in the playlist, and you can undo it.
 - **Any artist / New artists only**, under the playlist's name, leaves out artists already in it.
 - **Something new** starts from what you've played lately and only brings artists you don't play yet. They go to Liked Songs, or a playlist you choose.
 
@@ -24,4 +24,4 @@ To let someone else use it, add their Spotify email under **User Management** in
 
 Your Spotify sign-in, keys and skipped songs stay on the phone. Names of songs and artists go to Last.fm to find matches, without your name. The app never uses a Spotify Client Secret; don't put one in this repo.
 
-Plain HTML, CSS and JavaScript, no build step. `logic.js` does the matching, `net.js` talks to Spotify and Last.fm, `app.js` is the screens. The text is set in Anybody, under the SIL Open Font License (`fonts/OFL.txt`).
+Plain HTML, CSS and JavaScript, no build step. `logic.js` does the matching, `net.js` talks to Spotify and Last.fm, `app.js` is the screens.
